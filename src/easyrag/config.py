@@ -22,9 +22,11 @@ class SplitterConfig:
 
 @dataclass
 class EmbeddingConfig:
-    provider: str = "hash"  # hash | sentence_transformer | openai
+    provider: str = "hash"  # hash | sentence_transformer | openai | ollama
     model: str = ""
     batch_size: int = 32
+    base_url: str = ""  # ollama / OpenAI-compatible servers
+    max_retries: int = 2  # openai / ollama: retries of a failed request
 
 
 @dataclass
@@ -187,6 +189,7 @@ _MINIMUMS: dict[tuple[str, str], int] = {
     ("splitter", "chunk_size"): 1,
     ("splitter", "chunk_overlap"): 0,
     ("embedding", "batch_size"): 1,
+    ("embedding", "max_retries"): 0,
     ("retriever", "top_k"): 1,
     ("retriever", "rrf_k"): 0,
     ("reranker", "fetch_k"): 1,

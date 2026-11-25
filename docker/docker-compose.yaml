@@ -6,11 +6,15 @@
 # Optional extras are baked in at build time, e.g. EASYRAG_EXTRAS="anthropic pdf".
 # Provider settings come from configs/default.yaml and .env (EASYRAG_<SECTION>_<KEY>).
 #
-# Local Ollama model: start it, pull a model, then point the generator at it in .env:
+# Local Ollama model: start it, pull models, then point the generator (and, optionally, the
+# embeddings) at it in .env:
 #   docker compose -f docker/docker-compose.yaml --profile ollama up -d ollama
 #   docker compose -f docker/docker-compose.yaml exec ollama ollama pull llama3.2
+#   docker compose -f docker/docker-compose.yaml exec ollama ollama pull nomic-embed-text
 #   .env: EASYRAG_GENERATOR_PROVIDER=ollama
 #         EASYRAG_GENERATOR_BASE_URL=http://ollama:11434
+#         EASYRAG_EMBEDDING_PROVIDER=ollama
+#         EASYRAG_EMBEDDING_BASE_URL=http://ollama:11434
 
 services:
   easyrag:

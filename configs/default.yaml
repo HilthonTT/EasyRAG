@@ -7,9 +7,11 @@ splitter:
   chunk_overlap: 50
 
 embedding:
-  provider: hash # hash | sentence_transformer | openai
+  provider: hash # hash | sentence_transformer | openai | ollama
   model: "" # empty = the provider's default model
   batch_size: 32
+  base_url: "" # ollama / OpenAI-compatible servers
+  max_retries: 2 # openai / ollama: retries of a failed request
 
 vectorstore:
   provider: memory # memory | faiss (uv sync --extra faiss)

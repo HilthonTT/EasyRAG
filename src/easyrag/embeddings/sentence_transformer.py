@@ -12,6 +12,8 @@ def default_prefixes(model: str) -> tuple[str, str]:
     name = model.lower()
     if "e5" in name:
         return "query: ", "passage: "
+    if "nomic-embed-text" in name:
+        return "search_query: ", "search_document: "
     if "bge" in name and "-en" in name and "m3" not in name:
         return "Represent this sentence for searching relevant passages: ", ""
     return "", ""

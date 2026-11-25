@@ -38,11 +38,8 @@ class OllamaGenerator(BaseGenerator):
         timeout: float = 300,
         max_retries: int = 2,
     ):
-        # urlopen also follows file:// and ftp:// URLs; only ever talk HTTP to a server.
-        if urllib.parse.urlsplit(base_url).scheme.lower() not in ("http", "https"):
-            raise ValueError(f"Ollama base_url must be an http(s) URL, got {base_url!r}")
         self.model = model
-        self.base_url = base_url.rstrip("/")
+        self.base_url = check_base_url(base_url)
         self.timeout = timeout
         self.max_retries = max(0, max_retries)
 
@@ -65,16 +62,7 @@ class OllamaGenerator(BaseGenerator):
         return urllib.request.urlopen(request, timeout=self.timeout)
 
     def _with_retries(self, attempt: Callable[[], T]) -> T:
-        for retry in range(self.max_retries + 1):
-            try:
-                return attempt()
-            except _TRANSIENT_ERRORS as e:
-                status = e.code if isinstance(e, urllib.error.HTTPError) else None
-                permanent = status is not None and status not in RETRY_STATUSES
-                if permanent or retry == self.max_retries:
-                    raise
-                time.sleep(_backoff(retry, e))
-        raise AssertionError("unreachable")  # the last attempt returns or raises
+        return with_retries(attempt, self.max_retries)
 
     def generate(self, prompt: str, system: str | None = None) -> str:
         def attempt() -> dict[str, Any]:
@@ -104,6 +92,29 @@ class OllamaGenerator(BaseGenerator):
 
     def _record_usage(self, data: dict[str, Any]) -> None:
         self._record(data.get("prompt_eval_count"), data.get("eval_count"))
+
+
+def check_base_url(base_url: str) -> str:
+    """`base_url` without a trailing slash; ValueError unless it is an http(s) URL."""
+    # urlopen also follows file:// and ftp:// URLs; only ever talk HTTP to a server.
+    if urllib.parse.urlsplit(base_url).scheme.lower() not in ("http", "https"):
+        raise ValueError(f"Ollama base_url must be an http(s) URL, got {base_url!r}")
+    return base_url.rstrip("/")
+
+
+def with_retries(attempt: Callable[[], T], max_retries: int) -> T:
+    """Call `attempt`, retrying connection errors, timeouts and HTTP 408/429/5xx up to
+    `max_retries` times with backoff. Other HTTP errors (e.g. 404, model not pulled) raise."""
+    for retry in range(max_retries + 1):
+        try:
+            return attempt()
+        except _TRANSIENT_ERRORS as e:
+            status = e.code if isinstance(e, urllib.error.HTTPError) else None
+            permanent = status is not None and status not in RETRY_STATUSES
+            if permanent or retry == max_retries:
+                raise
+            time.sleep(_backoff(retry, e))
+    raise AssertionError("unreachable")  # the last attempt returns or raises
 
 
 def _backoff(retry: int, error: Exception) -> float:

@@ -6,18 +6,32 @@ DEFAULT_MODEL = "text-embedding-3-small"
 
 
 class OpenAIEmbeddings(BaseEmbeddings):
-    def __init__(self, model: str = DEFAULT_MODEL, batch_size: int = 256) -> None:
+    """Embeddings from OpenAI, or from any OpenAI-compatible server via `base_url`
+    (vLLM, LM Studio, llama.cpp server, Ollama's /v1, ...)."""
+
+    def __init__(
+        self,
+        model: str = DEFAULT_MODEL,
+        batch_size: int = 256,
+        base_url: str | None = None,
+        max_retries: int = 2,
+    ) -> None:
         try:
             import openai
         except ImportError as e:
             raise ImportError("openai is not installed. Run: uv sync --extra openai") from e
 
-        self.client = openai.OpenAI()
+        self.client = openai.OpenAI(base_url=base_url or None, max_retries=max_retries)
         self.model = model
         self.batch_size = batch_size
+        self.base_url = (base_url or "").rstrip("/")
 
     @property
     def name(self) -> str:
+        # Another server may serve a different model under the same name, so its vectors must
+        # never be mixed with OpenAI's. Without base_url the name is unchanged: old indexes load.
+        if self.base_url:
+            return f"openai:{self.base_url}:{self.model}"
         return f"openai:{self.model}"
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:

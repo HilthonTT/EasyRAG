@@ -79,6 +79,11 @@ API keys go in `.env` (copy `.env.example`).
 For large indexes, `uv sync --extra faiss` and set `vectorstore.provider: faiss` (with
 `vectorstore.index: hnsw` for approximate search at millions of chunks).
 
+To run fully local with Ollama, `ollama pull nomic-embed-text` and set `embedding.provider: ollama`
+alongside `generator.provider: ollama` (both take `base_url`, default `http://localhost:11434`).
+`embedding.base_url` also points `openai` embeddings at any OpenAI-compatible server (vLLM,
+LM Studio, llama.cpp). Changing the embedding model means re-running `easyrag index`.
+
 Failed LLM requests (connection errors, timeouts, rate limits, 5xx) are retried with backoff,
 `generator.max_retries` times (default 2). To stop paying twice for the same work, turn on the
 on-disk caches in `cache.dir`: `cache.embeddings: true` embeds each distinct text once, and

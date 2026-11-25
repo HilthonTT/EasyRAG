@@ -44,7 +44,20 @@ def build_embeddings(cfg: EmbeddingConfig) -> BaseEmbeddings:
         from easyrag.embeddings.openai import DEFAULT_MODEL as OPENAI_MODEL
         from easyrag.embeddings.openai import OpenAIEmbeddings
 
-        return OpenAIEmbeddings(cfg.model or OPENAI_MODEL)
+        return OpenAIEmbeddings(
+            cfg.model or OPENAI_MODEL, base_url=cfg.base_url or None, max_retries=cfg.max_retries
+        )
+    if cfg.provider == "ollama":
+        from easyrag.embeddings.ollama import DEFAULT_MODEL as OLLAMA_MODEL
+        from easyrag.embeddings.ollama import OllamaEmbeddings
+        from easyrag.generators.ollama import DEFAULT_BASE_URL
+
+        return OllamaEmbeddings(
+            cfg.model or OLLAMA_MODEL,
+            cfg.base_url or DEFAULT_BASE_URL,
+            batch_size=cfg.batch_size,
+            max_retries=cfg.max_retries,
+        )
 
     raise ValueError(f"Unknown embedding.provider: {cfg.provider!r}")
 
