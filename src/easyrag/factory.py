@@ -98,13 +98,29 @@ def build_embeddings(cfg: EmbeddingConfig) -> BaseEmbeddings:
     raise ValueError(f"Unknown embedding.provider: {cfg.provider!r}")
 
 
-def build_vectorstore(cfg: VectorStoreConfig) -> BaseVectorStore:
+def build_vectorstore(cfg: VectorStoreConfig, index_dir: str = ".rag_index") -> BaseVectorStore:
+    """The configured store. Qdrant and Chroma without `url` or `path` keep their database in
+    `<index_dir>/qdrant` or `<index_dir>/chroma`, next to the rest of the index."""
     if cfg.provider in ("memory", "in_memory"):
         return InMemoryVectorStore()
     if cfg.provider == "faiss":
         from easyrag.vectorstores.faiss import FaissVectorStore
 
         return FaissVectorStore(cfg.index)
+    if cfg.provider == "qdrant":
+        from easyrag.vectorstores.qdrant import QdrantVectorStore
+
+        path = cfg.path or str(Path(index_dir) / "qdrant")
+        return QdrantVectorStore(cfg.collection, url=cfg.url, path=path)
+    if cfg.provider == "chroma":
+        from easyrag.vectorstores.chroma import ChromaVectorStore
+
+        path = cfg.path or str(Path(index_dir) / "chroma")
+        return ChromaVectorStore(cfg.collection, url=cfg.url, path=path)
+    if cfg.provider == "pgvector":
+        from easyrag.vectorstores.pgvector import PgVectorStore
+
+        return PgVectorStore(cfg.url, cfg.collection)
     raise ValueError(f"Unknown vectorstore.provider: {cfg.provider!r}")
 
 
@@ -112,14 +128,16 @@ def build_retriever(
     cfg: RetrieverConfig,
     embeddings: BaseEmbeddings,
     vectorstore: VectorStoreConfig | None = None,
+    index_dir: str = ".rag_index",
 ) -> BaseRetriever:
     store_cfg = vectorstore or VectorStoreConfig()
     if cfg.method == "vector":
-        return VectorRetriever(embeddings, build_vectorstore(store_cfg), top_k=cfg.top_k)
+        store = build_vectorstore(store_cfg, index_dir)
+        return VectorRetriever(embeddings, store, top_k=cfg.top_k)
     if cfg.method == "bm25":
         return BM25Retriever(top_k=cfg.top_k)
     if cfg.method == "hybrid":
-        dense = VectorRetriever(embeddings, build_vectorstore(store_cfg))
+        dense = VectorRetriever(embeddings, build_vectorstore(store_cfg, index_dir))
         return HybridRetriever([BM25Retriever(), dense], top_k=cfg.top_k, rrf_k=cfg.rrf_k)
     raise ValueError(f"Unknown retriever.method: {cfg.method!r}")
 
@@ -182,7 +200,9 @@ def build_components(config: Config) -> dict[str, Any]:
     """Keyword arguments for any `BasePipeline` subclass constructor."""
     config.validate()
     embeddings = cached_embeddings(build_embeddings(config.embedding), config.cache)
-    retriever = build_retriever(config.retriever, embeddings, config.vectorstore)
+    retriever = build_retriever(
+        config.retriever, embeddings, config.vectorstore, config.pipeline.index_dir
+    )
     if config.splitter.parent_chunk_size:
         retriever = ParentDocumentRetriever(retriever, top_k=config.retriever.top_k)
     return {

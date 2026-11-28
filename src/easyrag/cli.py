@@ -88,6 +88,8 @@ def _main(argv: list[str] | None) -> None:
         parser.error(str(e))
     try:
         config = Config.load(args.config)
+        if args.index_dir:  # also where qdrant / chroma keep a local database
+            config.pipeline.index_dir = args.index_dir
         pipeline = build_pipeline(config)
         judge = build_judge(config) if getattr(args, "judge", False) else None
     except (ValueError, ImportError, OSError) as e:  # bad config value, missing extra, no file

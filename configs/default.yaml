@@ -18,8 +18,11 @@ embedding:
   max_retries: 2 # openai / ollama: retries of a failed request
 
 vectorstore:
-  provider: memory # memory | faiss (uv sync --extra faiss)
+  provider: memory # memory | faiss | qdrant | chroma | pgvector (uv sync --extra <name>)
   index: flat # faiss only: flat (exact) | hnsw (approximate, fast on millions of chunks)
+  url: "" # qdrant / chroma server, or postgresql://user:pass@host/db for pgvector
+  path: "" # qdrant / chroma local folder; empty = <pipeline.index_dir>/<provider>
+  collection: easyrag # qdrant / chroma collection, pgvector table (emptied by a fresh index)
 
 retriever:
   method: hybrid # vector | bm25 | hybrid

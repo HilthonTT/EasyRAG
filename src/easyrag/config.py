@@ -35,8 +35,11 @@ class EmbeddingConfig:
 
 @dataclass
 class VectorStoreConfig:
-    provider: str = "memory"  # memory | faiss
+    provider: str = "memory"  # memory | faiss | qdrant | chroma | pgvector
     index: str = "flat"  # faiss only: flat (exact) | hnsw (approximate, for large indexes)
+    url: str = ""  # qdrant / chroma server, or the postgresql:// URL for pgvector
+    path: str = ""  # qdrant / chroma local folder; empty = <index_dir>/<provider>
+    collection: str = "easyrag"  # qdrant / chroma collection, pgvector table
 
 
 @dataclass

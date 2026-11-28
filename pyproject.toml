@@ -17,8 +17,11 @@ anthropic = ["anthropic>=2.14.0"]
 huggingface = ["sentence-transformers>=6.3.0"]
 pdf = ["pypdf>=7.1.1"]
 faiss = ["faiss-cpu>=1.9"]
+qdrant = ["qdrant-client>=1.12"]
+chroma = ["chromadb>=1.0"]
+pgvector = ["psycopg[binary]>=3.2", "pgvector>=0.3"]
 tokens = ["tiktoken>=0.8"]
-all = ["easyrag[openai,anthropic,huggingface,pdf,faiss,tokens]"]
+all = ["easyrag[openai,anthropic,huggingface,pdf,faiss,qdrant,chroma,pgvector,tokens]"]
 
 [project.scripts]
 easyrag = "easyrag.cli:main"

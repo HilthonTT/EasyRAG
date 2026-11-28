@@ -12,6 +12,11 @@ from easyrag.filters import ChunkPredicate
 from easyrag.schema import Chunk, RetrievedChunk
 
 
+class VectorsUnavailable(ValueError):
+    """The saved vectors cannot be used (e.g. they live in a database that no longer holds them);
+    the pipeline re-embeds the chunks instead."""
+
+
 class BaseVectorStore(ABC):
     """Interface for storing chunk embeddings and searching them by similarity."""
 
@@ -31,6 +36,10 @@ class BaseVectorStore(ABC):
     def delete(self, chunk_ids: Collection[str]) -> int:
         """Remove the chunks with these ids. Returns how many were removed."""
         raise NotImplementedError(f"{type(self).__name__} does not support deleting")
+
+    def clear(self) -> None:  # noqa: B027 - optional hook, a no-op for stores that start empty
+        """Remove everything. The pipeline calls it before re-embedding into a store that may
+        already hold vectors (a database); in-memory stores start empty and need not override."""
 
     def save(self, path: str | Path) -> None:
         raise NotImplementedError(f"{type(self).__name__} does not support saving")
@@ -54,6 +63,8 @@ def read_vectors(path: str | Path) -> tuple[list[str], Any]:
         ids = data["ids"].tolist()
         if "vectors" in data:
             return ids, data["vectors"]
+        if "external" in data:
+            raise VectorsUnavailable(f"The vectors are stored in {data['external']}, not in {path}")
         from easyrag.vectorstores.faiss import deserialize_vectors
 
         return ids, deserialize_vectors(data["faiss_index"])

@@ -18,7 +18,7 @@ from easyrag.retrievers.vector import VectorRetriever
 from easyrag.schema import Chunk, Document, RAGResponse, RetrievedChunk
 from easyrag.splitters.base import BaseSplitter
 from easyrag.splitters.recursive import RecursiveCharacterSplitter
-from easyrag.vectorstores.base import read_vector_ids
+from easyrag.vectorstores.base import VectorsUnavailable, read_vector_ids
 
 P = TypeVar("P", bound="BasePipeline")
 
@@ -263,9 +263,13 @@ class BasePipeline(ABC):
                 and same_model
                 and _same_ids(read_vector_ids(vectors_path), chunks)
             ):
-                retriever.vectorstore.load(vectors_path, by_id)
-            else:
-                retriever.add_chunks(chunks)  # different model: re-embed
+                try:
+                    retriever.vectorstore.load(vectors_path, by_id)
+                    continue
+                except VectorsUnavailable:  # e.g. a database that no longer holds them
+                    pass
+            retriever.vectorstore.clear()
+            retriever.add_chunks(chunks)  # different model, or vectors unusable: re-embed
 
         for leaf in self.retriever.leaves():
             if leaf not in vector_retrievers:
