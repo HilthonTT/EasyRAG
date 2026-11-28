@@ -19,3 +19,39 @@ def tokenize(text: str, remove_stopwords: bool = True) -> list[str]:
     if remove_stopwords:
         tokens = [t for t in tokens if t not in STOPWORDS]
     return tokens
+
+
+# A sentence ends at ., ! or ? followed by whitespace, or at a line break (list items, headings and
+# table rows are units of their own). Abbreviations like "e.g. this" do split; for chunking and
+# compression a sentence that is slightly too short costs little.
+_SENTENCE_BREAK_RE = re.compile(r"(?<=[.!?])[\"')\]]*\s+|\s*\n\s*")
+
+
+def sentence_spans(text: str) -> list[tuple[int, int]]:
+    """`(start, end)` offsets of the sentences in `text`, without surrounding whitespace.
+
+    Offsets rather than strings, so callers can cut runs of sentences out of the original text
+    and keep its line breaks and spacing.
+    """
+    spans: list[tuple[int, int]] = []
+    start = 0
+    for match in _SENTENCE_BREAK_RE.finditer(text):
+        end = match.start() + len(match.group(0).strip())  # keeps closing quotes and brackets
+        _add_span(text, start, end, spans)
+        start = match.end()
+    _add_span(text, start, len(text), spans)
+    return spans
+
+
+def _add_span(text: str, start: int, end: int, spans: list[tuple[int, int]]) -> None:
+    while start < end and text[start].isspace():
+        start += 1
+    while end > start and text[end - 1].isspace():
+        end -= 1
+    if start < end:
+        spans.append((start, end))
+
+
+def split_sentences(text: str) -> list[str]:
+    """The sentences of `text` (see `sentence_spans`)."""
+    return [text[start:end] for start, end in sentence_spans(text)]

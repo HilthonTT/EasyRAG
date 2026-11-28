@@ -17,7 +17,8 @@ anthropic = ["anthropic>=2.14.0"]
 huggingface = ["sentence-transformers>=6.3.0"]
 pdf = ["pypdf>=7.1.1"]
 faiss = ["faiss-cpu>=1.9"]
-all = ["easyrag[openai,anthropic,huggingface,pdf,faiss]"]
+tokens = ["tiktoken>=0.8"]
+all = ["easyrag[openai,anthropic,huggingface,pdf,faiss,tokens]"]
 
 [project.scripts]
 easyrag = "easyrag.cli:main"

@@ -17,17 +17,53 @@ from easyrag.embeddings import BaseEmbeddings, HashingEmbeddings
 from easyrag.evaluation.judge import LLMJudge
 from easyrag.generators import BaseGenerator, EchoGenerator
 from easyrag.rerankers import BaseReranker
-from easyrag.retrievers import BaseRetriever, BM25Retriever, HybridRetriever, VectorRetriever
-from easyrag.splitters import BaseSplitter, CharacterSplitter, RecursiveCharacterSplitter
+from easyrag.retrievers import (
+    BaseRetriever,
+    BM25Retriever,
+    HybridRetriever,
+    ParentDocumentRetriever,
+    VectorRetriever,
+)
+from easyrag.splitters import (
+    BaseSplitter,
+    CharacterSplitter,
+    MarkdownSplitter,
+    ParentChildSplitter,
+    RecursiveCharacterSplitter,
+    SemanticSplitter,
+    build_length_function,
+)
 from easyrag.vectorstores import BaseVectorStore, InMemoryVectorStore
 
+SPLITTER_METHODS = ("recursive", "character", "markdown", "semantic")
 
-def build_splitter(cfg: SplitterConfig) -> BaseSplitter:
-    if cfg.method == "recursive":
-        return RecursiveCharacterSplitter(cfg.chunk_size, cfg.chunk_overlap)
-    if cfg.method == "character":
-        return CharacterSplitter(cfg.chunk_size, cfg.chunk_overlap)
-    raise ValueError(f"Unknown splitter.method: {cfg.method!r}")
+
+def build_splitter(cfg: SplitterConfig, embeddings: BaseEmbeddings | None = None) -> BaseSplitter:
+    """The configured splitter; `embeddings` is needed for `method: semantic`. With
+    `parent_chunk_size`, a `ParentChildSplitter` whose children use `method`."""
+    if cfg.method not in SPLITTER_METHODS:
+        raise ValueError(f"Unknown splitter.method: {cfg.method!r}")
+    length = build_length_function(cfg.length, cfg.tokenizer)
+
+    def make(method: str, size: int, overlap: int) -> BaseSplitter:
+        if method == "recursive":
+            return RecursiveCharacterSplitter(size, overlap, length_function=length)
+        if method == "character":
+            return CharacterSplitter(size, overlap, length_function=length)
+        if method == "markdown":
+            return MarkdownSplitter(size, overlap, length_function=length)
+        if embeddings is None:
+            raise ValueError("splitter.method semantic needs the embedding model")
+        return SemanticSplitter(
+            embeddings, size, overlap, cfg.breakpoint_percentile, length_function=length
+        )
+
+    splitter = make(cfg.method, cfg.chunk_size, cfg.chunk_overlap)
+    if not cfg.parent_chunk_size:
+        return splitter
+    # Parents are plain sections (markdown keeps its headings); children follow `method`.
+    parent_method = "markdown" if cfg.method == "markdown" else "recursive"
+    return ParentChildSplitter(make(parent_method, cfg.parent_chunk_size, 0), splitter)
 
 
 def build_embeddings(cfg: EmbeddingConfig) -> BaseEmbeddings:
@@ -146,10 +182,13 @@ def build_components(config: Config) -> dict[str, Any]:
     """Keyword arguments for any `BasePipeline` subclass constructor."""
     config.validate()
     embeddings = cached_embeddings(build_embeddings(config.embedding), config.cache)
+    retriever = build_retriever(config.retriever, embeddings, config.vectorstore)
+    if config.splitter.parent_chunk_size:
+        retriever = ParentDocumentRetriever(retriever, top_k=config.retriever.top_k)
     return {
-        "retriever": build_retriever(config.retriever, embeddings, config.vectorstore),
+        "retriever": retriever,
         "generator": cached_generator(build_generator(config.generator), config.cache),
-        "splitter": build_splitter(config.splitter),
+        "splitter": build_splitter(config.splitter, embeddings),
         "reranker": build_reranker(config.reranker),
         "top_k": config.retriever.top_k,
         "fetch_k": config.reranker.fetch_k,

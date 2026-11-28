@@ -14,7 +14,6 @@ from easyrag.generators.base import BaseGenerator
 from easyrag.prompts import DEFAULT_RAG_PROMPT, SYSTEM_PROMPT
 from easyrag.rerankers.base import BaseReranker
 from easyrag.retrievers.base import BaseRetriever
-from easyrag.retrievers.hybrid import HybridRetriever
 from easyrag.retrievers.vector import VectorRetriever
 from easyrag.schema import Chunk, Document, RAGResponse, RetrievedChunk
 from easyrag.splitters.base import BaseSplitter
@@ -268,7 +267,7 @@ class BasePipeline(ABC):
             else:
                 retriever.add_chunks(chunks)  # different model: re-embed
 
-        for leaf in _leaf_retrievers(self.retriever):
+        for leaf in self.retriever.leaves():
             if leaf not in vector_retrievers:
                 leaf.add_chunks(chunks)  # BM25 and other lexical indexes are cheap to rebuild
 
@@ -277,7 +276,7 @@ class BasePipeline(ABC):
         return len(chunks)
 
     def _vector_retrievers(self) -> list[VectorRetriever]:
-        return [r for r in _leaf_retrievers(self.retriever) if isinstance(r, VectorRetriever)]
+        return [r for r in self.retriever.leaves() if isinstance(r, VectorRetriever)]
 
 
 def merge_contexts(
@@ -313,9 +312,3 @@ def _vectors_file(index_dir: Path, i: int) -> Path | None:
         if candidate.exists():
             return candidate
     return None
-
-
-def _leaf_retrievers(retriever: BaseRetriever) -> list[BaseRetriever]:
-    if isinstance(retriever, HybridRetriever):
-        return [leaf for r in retriever.retrievers for leaf in _leaf_retrievers(r)]
-    return [retriever]

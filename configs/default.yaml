@@ -2,9 +2,13 @@
 # Any value can be overridden with an env var: EASYRAG_<SECTION>_<KEY>, e.g. EASYRAG_RETRIEVER_TOP_K=8
 
 splitter:
-  method: recursive # recursive | character
+  method: recursive # recursive | character | markdown (splits by heading) | semantic
   chunk_size: 500
   chunk_overlap: 50
+  length: chars # chars | tokens: the unit of chunk_size and chunk_overlap
+  tokenizer: o200k_base # tokens: tiktoken encoding (--extra tokens) or a Hugging Face model id
+  parent_chunk_size: 0 # > 0: search small chunks, give the generator their parent of this size
+  breakpoint_percentile: 95 # semantic: start a new chunk at the largest 5% of topic shifts
 
 embedding:
   provider: hash # hash | sentence_transformer | openai | ollama

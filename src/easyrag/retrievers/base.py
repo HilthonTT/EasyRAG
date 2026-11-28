@@ -17,6 +17,11 @@ class BaseRetriever(ABC):
     def add_chunks(self, chunks: list[Chunk]) -> None:
         """Index chunks so they can be retrieved."""
 
+    def leaves(self) -> list[BaseRetriever]:
+        """The retrievers that hold an index: `[self]`, or the ones a combining retriever wraps
+        (the pipeline saves the vectors of each leaf `VectorRetriever`)."""
+        return [self]
+
     def remove_chunks(self, chunk_ids: Collection[str]) -> None:
         """Remove the chunks with these ids from the index (incremental re-indexing)."""
         raise NotImplementedError(f"{type(self).__name__} does not support removing chunks")

@@ -56,6 +56,9 @@ class HybridRetriever(BaseRetriever):
         self.rrf_k = rrf_k
         self.fetch_k = fetch_k
 
+    def leaves(self) -> list[BaseRetriever]:
+        return [leaf for retriever in self.retrievers for leaf in retriever.leaves()]
+
     def add_chunks(self, chunks: list[Chunk]) -> None:
         for retriever in self.retrievers:
             retriever.add_chunks(chunks)

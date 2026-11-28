@@ -15,9 +15,13 @@ ENV_PREFIX = "EASYRAG"
 
 @dataclass
 class SplitterConfig:
-    method: str = "recursive"  # recursive | character
+    method: str = "recursive"  # recursive | character | markdown | semantic
     chunk_size: int = 500
     chunk_overlap: int = 50
+    length: str = "chars"  # chars | tokens: the unit of chunk_size and chunk_overlap
+    tokenizer: str = "o200k_base"  # tokens: tiktoken encoding, or a Hugging Face model id
+    parent_chunk_size: int = 0  # > 0: search chunks this small, return parents this large
+    breakpoint_percentile: float = 95  # semantic: break at the largest topic shifts
 
 
 @dataclass
@@ -152,6 +156,17 @@ class Config:
                 f"splitter.chunk_overlap ({self.splitter.chunk_overlap}) must be smaller than "
                 f"splitter.chunk_size ({self.splitter.chunk_size})"
             )
+        parent = self.splitter.parent_chunk_size
+        if parent and parent <= self.splitter.chunk_size:
+            raise ValueError(
+                f"splitter.parent_chunk_size ({parent}) must be larger than splitter.chunk_size "
+                f"({self.splitter.chunk_size}), or 0 to turn it off"
+            )
+        if not 0 < self.splitter.breakpoint_percentile <= 100:
+            raise ValueError(
+                "splitter.breakpoint_percentile must be above 0 and at most 100, got "
+                f"{self.splitter.breakpoint_percentile}"
+            )
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -188,6 +203,7 @@ _FALSE = {"0", "false", "no", "off", ""}
 _MINIMUMS: dict[tuple[str, str], int] = {
     ("splitter", "chunk_size"): 1,
     ("splitter", "chunk_overlap"): 0,
+    ("splitter", "parent_chunk_size"): 0,
     ("embedding", "batch_size"): 1,
     ("embedding", "max_retries"): 0,
     ("retriever", "top_k"): 1,
