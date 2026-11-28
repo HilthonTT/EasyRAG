@@ -3,8 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from easyrag.compressors import BaseCompressor
 from easyrag.config import (
     CacheConfig,
+    CompressorConfig,
     Config,
     EmbeddingConfig,
     GeneratorConfig,
@@ -180,6 +182,22 @@ def build_reranker(
     return stages[0] if len(stages) == 1 else RerankerChain(stages)
 
 
+def build_compressor(
+    cfg: CompressorConfig, embeddings: BaseEmbeddings, generator: BaseGenerator
+) -> BaseCompressor | None:
+    if cfg.provider in ("", "none"):
+        return None
+    if cfg.provider == "embedding":
+        from easyrag.compressors import EmbeddingCompressor
+
+        return EmbeddingCompressor(embeddings, cfg.min_similarity)
+    if cfg.provider == "llm":
+        from easyrag.compressors import LLMCompressor
+
+        return LLMCompressor(generator)
+    raise ValueError(f"Unknown compressor.provider: {cfg.provider!r}")
+
+
 def build_generator(cfg: GeneratorConfig, section: str = "generator") -> BaseGenerator:
     if cfg.provider == "echo":
         return EchoGenerator()
@@ -241,6 +259,7 @@ def build_components(config: Config) -> dict[str, Any]:
         "reranker": build_reranker(config.reranker, embeddings, generator),
         "top_k": config.retriever.top_k,
         "fetch_k": config.reranker.fetch_k,
+        "compressor": build_compressor(config.compressor, embeddings, generator),
     }
 
 

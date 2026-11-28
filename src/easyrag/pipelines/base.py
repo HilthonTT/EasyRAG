@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, ClassVar, TypeVar
 
+from easyrag.compressors import BaseCompressor
 from easyrag.config import Config
 from easyrag.filters import MetadataFilter
 from easyrag.generators.base import BaseGenerator
@@ -48,6 +49,7 @@ class BasePipeline(ABC):
         prompt_template: str = DEFAULT_RAG_PROMPT,
         system_prompt: str = SYSTEM_PROMPT,
         filter: MetadataFilter | None = None,
+        compressor: BaseCompressor | None = None,
     ) -> None:
         self.retriever = retriever
         self.generator = generator
@@ -60,6 +62,8 @@ class BasePipeline(ABC):
         # Every search is restricted to chunks matching this (see `easyrag.filters`); settable
         # between questions, e.g. `pipeline.filter = {"source": "*handbook/*"}`.
         self.filter = filter
+        # Trims retrieved passages before generation; see `easyrag.compressors`.
+        self.compressor = compressor
         self.chunks: list[Chunk] = []
 
     @classmethod
@@ -168,9 +172,17 @@ class BasePipeline(ABC):
         relevance to what the user actually asked.
         """
         if self.reranker is None:
-            return self.search(query, self.top_k)
+            return self.compress(question or query, self.search(query, self.top_k))
         candidates = self.search(query, max(self.fetch_k, self.top_k))
-        return self.reranker.rerank(question or query, candidates, self.top_k)
+        return self.compress(
+            question or query, self.reranker.rerank(question or query, candidates, self.top_k)
+        )
+
+    def compress(self, question: str, results: list[RetrievedChunk]) -> list[RetrievedChunk]:
+        """`results` trimmed by `self.compressor` (unchanged without one)."""
+        if self.compressor is None or not results:
+            return results
+        return self.compressor.compress(question, results)
 
     def search(self, query: str, top_k: int) -> list[RetrievedChunk]:
         """One retriever call with `self.filter` applied, without reranking."""

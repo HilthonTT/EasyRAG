@@ -80,6 +80,12 @@ class PipelineConfig:
 
 
 @dataclass
+class CompressorConfig:
+    provider: str = "none"  # none | embedding | llm: trim passages before generation
+    min_similarity: float = 0.5  # embedding: keep sentences at least this similar to the question
+
+
+@dataclass
 class CacheConfig:
     dir: str = ".rag_cache"
     embeddings: bool = False  # store embeddings, so re-indexing unchanged text is free
@@ -97,6 +103,7 @@ class Config:
     judge: GeneratorConfig = field(
         default_factory=lambda: GeneratorConfig(provider="")
     )  # "" = same as generator
+    compressor: CompressorConfig = field(default_factory=CompressorConfig)
     pipeline: PipelineConfig = field(default_factory=PipelineConfig)
     cache: CacheConfig = field(default_factory=CacheConfig)
 

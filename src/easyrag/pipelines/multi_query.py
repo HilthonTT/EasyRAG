@@ -63,8 +63,8 @@ class MultiQueryPipeline(NaiveRAGPipeline):
         k = max(self.fetch_k, self.top_k) if self.reranker is not None else self.top_k * 2
         fused = reciprocal_rank_fusion([self.search(q, k) for q in queries], rrf_k=self.rrf_k)
         if self.reranker is None:
-            return fused[: self.top_k]
-        return self.reranker.rerank(question, fused[:k], self.top_k)
+            return self.compress(question, fused[: self.top_k])
+        return self.compress(question, self.reranker.rerank(question, fused[:k], self.top_k))
 
     def run(self, question: str) -> RAGResponse:
         queries = self.search_queries(question)

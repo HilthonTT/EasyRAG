@@ -45,6 +45,10 @@ generator:
   base_url: "" # ollama / OpenAI-compatible servers
   max_retries: 2 # retries of a failed request (connection error, timeout, 429, 5xx)
 
+compressor: # trim retrieved passages to the relevant sentences before generation
+  provider: none # none | embedding | llm
+  min_similarity: 0.5 # embedding: keep sentences at least this similar to the question
+
 pipeline:
   type: naive # naive | hyde | multi_query | step_back | iterative | self_ask | ircot | self_rag | agent
   max_iterations: 3 # rounds or searches: iterative, self_ask, ircot, self_rag, agent
