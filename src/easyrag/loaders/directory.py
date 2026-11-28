@@ -4,19 +4,34 @@ from collections.abc import Callable
 from pathlib import Path
 
 from easyrag.loaders.base import BaseLoader
+from easyrag.loaders.docx import DocxLoader
 from easyrag.loaders.html import HTMLLoader
 from easyrag.loaders.pdf import PDFLoader
-from easyrag.loaders.text import TextLoader
+from easyrag.loaders.structured import CSVLoader, JSONLoader
+from easyrag.loaders.text import CODE_LANGUAGES, CodeLoader, TextLoader
 from easyrag.schema import Document
 
 LOADERS_BY_SUFFIX: dict[str, Callable[[Path], BaseLoader]] = {
     ".txt": TextLoader,
     ".md": TextLoader,
+    ".markdown": TextLoader,
     ".rst": TextLoader,
     ".pdf": PDFLoader,
     ".html": HTMLLoader,
     ".htm": HTMLLoader,
+    ".docx": DocxLoader,
+    ".csv": CSVLoader,
+    ".tsv": CSVLoader,
+    ".json": JSONLoader,
+    ".jsonl": JSONLoader,
+    ".ndjson": JSONLoader,
+    **dict.fromkeys(CODE_LANGUAGES, CodeLoader),
 }
+
+# Folders never searched inside a directory: tool caches, virtual environments and dependencies
+# (thousands of files nobody means to index), and hidden folders such as .git and the index
+# itself (.rag_index holds a chunks.jsonl that would otherwise be indexed as data).
+SKIPPED_DIRS = frozenset({"node_modules", "__pycache__", "venv", "site-packages", "dist-packages"})
 
 
 def _load_file(path: Path) -> list[Document]:
@@ -30,6 +45,9 @@ class DirectoryLoader(BaseLoader):
     With `skip_errors` (the default), a file that cannot be read or parsed (a corrupt PDF, a
     permission error) is skipped and recorded in `errors` instead of aborting the whole folder.
     A missing optional dependency (ImportError) always raises: it would fail every such file.
+
+    Files inside hidden folders (`.git`, `.venv`, `.rag_index`) and `SKIPPED_DIRS` are left out,
+    unless `path` itself points inside one.
     """
 
     def __init__(self, path: str | Path, glob: str = "**/*", skip_errors: bool = True) -> None:
@@ -47,7 +65,11 @@ class DirectoryLoader(BaseLoader):
         documents: list[Document] = []
 
         for file in sorted(self.path.glob(self.glob)):
-            if file.is_file() and file.suffix.lower() in LOADERS_BY_SUFFIX:
+            if (
+                file.is_file()
+                and file.suffix.lower() in LOADERS_BY_SUFFIX
+                and not _skipped(file.relative_to(self.path))
+            ):
                 try:
                     documents.extend(_load_file(file))
                 except ImportError:
@@ -58,3 +80,8 @@ class DirectoryLoader(BaseLoader):
                     self.errors.append((file, e))
 
         return documents
+
+
+def _skipped(relative: Path) -> bool:
+    folders = relative.parts[:-1]
+    return any(part.startswith(".") or part in SKIPPED_DIRS for part in folders)
