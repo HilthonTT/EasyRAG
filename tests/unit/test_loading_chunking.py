@@ -271,3 +271,11 @@ def test_parent_chunk_size_validation() -> None:
     config.splitter.parent_chunk_size = 100  # below chunk_size 500
     with pytest.raises(ValueError, match="parent_chunk_size"):
         config.validate()
+
+
+def test_breakpoint_percentile_is_validated() -> None:
+    config = Config.from_dict({"splitter": {"breakpoint_percentile": "90"}})
+    assert config.splitter.breakpoint_percentile == 90.0
+    config.splitter.breakpoint_percentile = 0
+    with pytest.raises(ValueError, match="breakpoint_percentile"):
+        config.validate()

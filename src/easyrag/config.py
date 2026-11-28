@@ -51,9 +51,12 @@ class RetrieverConfig:
 
 @dataclass
 class RerankerConfig:
-    provider: str = "none"  # none | cross_encoder
+    provider: str = "none"  # none | cross_encoder | llm | cohere | voyage | jina
     model: str = ""
     fetch_k: int = 20  # candidates retrieved before reranking down to top_k
+    diversity: float = 0.0  # > 0: then pick diverse passages by MMR (0 = off, below 1)
+    base_url: str = ""  # cohere / voyage / jina: a self-hosted server with the same API
+    max_retries: int = 2  # cohere / voyage / jina: retries of a failed request
 
 
 @dataclass
@@ -170,6 +173,10 @@ class Config:
                 "splitter.breakpoint_percentile must be above 0 and at most 100, got "
                 f"{self.splitter.breakpoint_percentile}"
             )
+        if not 0 <= self.reranker.diversity < 1:
+            raise ValueError(
+                f"reranker.diversity must be at least 0 and below 1, got {self.reranker.diversity}"
+            )
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -207,6 +214,7 @@ _MINIMUMS: dict[tuple[str, str], int] = {
     ("splitter", "chunk_size"): 1,
     ("splitter", "chunk_overlap"): 0,
     ("splitter", "parent_chunk_size"): 0,
+    ("reranker", "max_retries"): 0,
     ("embedding", "batch_size"): 1,
     ("embedding", "max_retries"): 0,
     ("retriever", "top_k"): 1,

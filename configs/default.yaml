@@ -30,9 +30,12 @@ retriever:
   rrf_k: 60 # reciprocal rank fusion constant (hybrid only)
 
 reranker:
-  provider: none # none | cross_encoder
+  provider: none # none | cross_encoder | llm | cohere | voyage | jina
   model: ""
   fetch_k: 20 # candidates retrieved before reranking down to top_k
+  diversity: 0.0 # > 0 (below 1): then pick diverse passages by MMR
+  base_url: "" # cohere / voyage / jina: a self-hosted server with the same API
+  max_retries: 2 # cohere / voyage / jina: retries of a failed request
 
 generator:
   provider: echo # echo | anthropic | openai | ollama

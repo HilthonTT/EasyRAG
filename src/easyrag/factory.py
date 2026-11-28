@@ -16,7 +16,7 @@ from easyrag.config import (
 from easyrag.embeddings import BaseEmbeddings, HashingEmbeddings
 from easyrag.evaluation.judge import LLMJudge
 from easyrag.generators import BaseGenerator, EchoGenerator
-from easyrag.rerankers import BaseReranker
+from easyrag.rerankers import BaseReranker, RerankerChain
 from easyrag.retrievers import (
     BaseRetriever,
     BM25Retriever,
@@ -36,6 +36,7 @@ from easyrag.splitters import (
 from easyrag.vectorstores import BaseVectorStore, InMemoryVectorStore
 
 SPLITTER_METHODS = ("recursive", "character", "markdown", "semantic")
+API_RERANKERS = ("cohere", "voyage", "jina")
 
 
 def build_splitter(cfg: SplitterConfig, embeddings: BaseEmbeddings | None = None) -> BaseSplitter:
@@ -142,14 +143,41 @@ def build_retriever(
     raise ValueError(f"Unknown retriever.method: {cfg.method!r}")
 
 
-def build_reranker(cfg: RerankerConfig) -> BaseReranker | None:
-    if cfg.provider in ("", "none"):
-        return None
+def build_reranker(
+    cfg: RerankerConfig,
+    embeddings: BaseEmbeddings | None = None,
+    generator: BaseGenerator | None = None,
+) -> BaseReranker | None:
+    """The configured reranker, followed by MMR when `diversity > 0`. `generator` is needed for
+    `provider: llm`, `embeddings` for `diversity`."""
+    stages: list[BaseReranker] = []
     if cfg.provider == "cross_encoder":
         from easyrag.rerankers.cross_encoder import DEFAULT_MODEL, CrossEncoderReranker
 
-        return CrossEncoderReranker(cfg.model or DEFAULT_MODEL)
-    raise ValueError(f"Unknown reranker.provider: {cfg.provider!r}")
+        stages.append(CrossEncoderReranker(cfg.model or DEFAULT_MODEL))
+    elif cfg.provider == "llm":
+        from easyrag.rerankers.llm import LLMReranker
+
+        if generator is None:
+            raise ValueError("reranker.provider llm needs a generator")
+        stages.append(LLMReranker(generator))
+    elif cfg.provider in API_RERANKERS:
+        from easyrag.rerankers.api import APIReranker
+
+        stages.append(
+            APIReranker(cfg.provider, cfg.model, base_url=cfg.base_url, max_retries=cfg.max_retries)
+        )
+    elif cfg.provider not in ("", "none"):
+        raise ValueError(f"Unknown reranker.provider: {cfg.provider!r}")
+    if cfg.diversity > 0:
+        from easyrag.rerankers.mmr import MMRReranker
+
+        if embeddings is None:
+            raise ValueError("reranker.diversity needs the embedding model")
+        stages.append(MMRReranker(embeddings, cfg.diversity))
+    if not stages:
+        return None
+    return stages[0] if len(stages) == 1 else RerankerChain(stages)
 
 
 def build_generator(cfg: GeneratorConfig, section: str = "generator") -> BaseGenerator:
@@ -200,6 +228,7 @@ def build_components(config: Config) -> dict[str, Any]:
     """Keyword arguments for any `BasePipeline` subclass constructor."""
     config.validate()
     embeddings = cached_embeddings(build_embeddings(config.embedding), config.cache)
+    generator = cached_generator(build_generator(config.generator), config.cache)
     retriever = build_retriever(
         config.retriever, embeddings, config.vectorstore, config.pipeline.index_dir
     )
@@ -207,9 +236,9 @@ def build_components(config: Config) -> dict[str, Any]:
         retriever = ParentDocumentRetriever(retriever, top_k=config.retriever.top_k)
     return {
         "retriever": retriever,
-        "generator": cached_generator(build_generator(config.generator), config.cache),
+        "generator": generator,
         "splitter": build_splitter(config.splitter, embeddings),
-        "reranker": build_reranker(config.reranker),
+        "reranker": build_reranker(config.reranker, embeddings, generator),
         "top_k": config.retriever.top_k,
         "fetch_k": config.reranker.fetch_k,
     }
