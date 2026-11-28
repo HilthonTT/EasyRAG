@@ -79,3 +79,25 @@ Most RAG failures are retrieval failures.
 
 Each is a new class in `src/easyrag/pipelines/`, registered in `PIPELINES`. FlashRAG's
 [`pipeline/`](https://github.com/RUC-NLPIR/FlashRAG/tree/main/flashrag/pipeline) folder is a good reference.
+
+## 6. More loading, chunking and retrieval
+
+- [x] **Loaders:** Word (`.docx`, no extra package), CSV / TSV and JSON / JSON Lines (one
+      document per row or record), source code with its language
+- [x] **Chunking:** sizes in tokens (`splitter.length: tokens`), heading-aware Markdown splitting
+      with the section in metadata (`markdown`), semantic splitting (`semantic`), code split at
+      definitions, small-to-big parent chunks (`splitter.parent_chunk_size`)
+- [x] **Contextual retrieval:** an LLM situates each chunk in its document before embedding
+      (`splitter.contextual`)
+- [x] **Vector databases:** Qdrant, Chroma and pgvector (`vectorstore.provider`)
+- [x] **Rerankers:** LLM listwise, hosted Cohere / Voyage / Jina, MMR diversity
+      (`reranker.diversity`), chained after any reranker
+- [x] **Context compression:** embedding or LLM sentence extraction (`compressor.provider`)
+- [x] **Graph retrieval:** an entity co-occurrence graph fused into hybrid search
+      (`retriever.graph`), heuristic or LLM entities
+- [ ] Measure them with real embeddings and a generator. Retrieval-only with hashing embeddings
+      on the example set (default: hit_rate 1.000, MRR 0.952): `markdown` 0.982 / 0.938, `graph`
+      0.982 / 0.914, parent 200 → 1000 0.982 / 0.911, `semantic` 1.000 / 0.932, tokens (120)
+      1.000 / 0.915, MMR 0.3 and Qdrant unchanged. That set has short single-topic files and
+      single-hop questions, so it is near its ceiling; a fair test needs long documents and
+      multi-hop questions

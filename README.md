@@ -21,7 +21,8 @@ uv sync
 ```
 
 Optional extras: `uv sync --extra openai`, `--extra anthropic`, `--extra huggingface`,
-`--extra pdf`, `--extra faiss`, or `--extra all`.
+`--extra pdf`, `--extra faiss`, `--extra qdrant`, `--extra chroma`, `--extra pgvector`,
+`--extra tokens`, or `--extra all`.
 
 ## Quickstart
 
@@ -66,6 +67,42 @@ uv run easyrag ask --filter "source=*manual.pdf" --filter page=3 --filter page=4
 In Python, set `pipeline.filter = {"source": "*handbook/*"}` (or pass `filter=` to
 `from_config`); every search the pipeline makes, including rewrites and follow-ups, is restricted.
 A callable `chunk -> bool` works too, and retrievers accept `retrieve(query, top_k, filter=...)`.
+
+## Loading
+
+`easyrag index <folder>` reads `.txt`, `.md`, `.rst`, `.pdf` (`--extra pdf`), `.html`, `.docx`,
+`.csv` / `.tsv`, `.json` / `.jsonl` and source code (`.py`, `.js`, `.ts`, `.go`, `.rs`, `.java`,
+`.cs`, `.cpp` and more). Each CSV row and JSON record becomes its own document, written as
+`field: value` lines (`metadata["row"]` / `["record"]`); Word headings become Markdown headings;
+code records its `language`. Hidden folders (`.git`, `.venv`, `.rag_index`), `node_modules` and
+`__pycache__` are skipped.
+
+## Chunking
+
+| Setting | What it does |
+| ------- | ------------ |
+| `splitter.method: recursive` (default) | Paragraphs, then lines, sentences, words; code splits between functions and classes |
+| `splitter.method: markdown` | Never crosses a heading; each chunk starts with, and records, its section (`metadata["section"]`, e.g. `Leave > Parental leave`, so `--filter "section=*Parental*"` works) |
+| `splitter.method: semantic` | Breaks where the topic shifts, judged by the embedding model (`breakpoint_percentile`) |
+| `splitter.length: tokens` | Measures `chunk_size` in tokens (`--extra tokens`), or with your embedding model's tokenizer (`splitter.tokenizer: BAAI/bge-small-en-v1.5`) |
+| `splitter.parent_chunk_size: 2000` | Small-to-big: searches small chunks, gives the generator the larger section around each |
+| `splitter.contextual: true` | Contextual retrieval: an LLM writes a sentence placing each chunk in its document, which is embedded and searched with it (one LLM call per new chunk; turn on `cache.llm`) |
+
+## Retrieval
+
+| Setting | What it does |
+| ------- | ------------ |
+| `vectorstore.provider: qdrant` / `chroma` / `pgvector` | Vectors in a database. Qdrant and Chroma run locally in `<index_dir>/<provider>` or on a server (`vectorstore.url`); pgvector needs `vectorstore.url: postgresql://...`. `vectorstore.collection` names the collection or table, which a fresh `easyrag index` empties |
+| `retriever.graph: true` | Also search an entity graph, fused with the other retrievers: chunks are linked by the names they share, so "who leads the team that builds Nimbus" can reach the chunk about the team's lead. Entities come from a heuristic, or an LLM with `graph_entities: llm` |
+| `reranker.provider: llm` | The generator ranks the `fetch_k` candidates in one call |
+| `reranker.provider: cohere` / `voyage` / `jina` | Hosted rerankers (`COHERE_API_KEY`, `VOYAGE_API_KEY`, `JINA_API_KEY`), or a compatible self-hosted server (`reranker.base_url`) |
+| `reranker.diversity: 0.3` | Maximal marginal relevance after any reranker: skips near-duplicate passages |
+| `compressor.provider: embedding` / `llm` | Trims each passage to the sentences relevant to the question before generation (`min_similarity` for `embedding`) |
+
+As always, measure each change with `easyrag eval`: on the example benchmark with the offline
+hashing embeddings, none of these beat the default (see the roadmap), but they target problems
+that small benchmark does not have, such as long documents, near-duplicates and multi-hop
+questions.
 
 See [docs/architecture.md](docs/architecture.md) for how the pieces fit together.
 

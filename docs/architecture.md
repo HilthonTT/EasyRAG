@@ -4,22 +4,26 @@ EasyRAG is split into small components, each defined by an abstract base class i
 own subpackage. A pipeline wires them together.
 
 ```
-Documents ─► Loader ─► Splitter ─► Embeddings ─► VectorStore
-                                                     │
-Question ─────────────► Retriever ◄──────────────────┘
-                            │
-                            ▼
-                   Prompt ─► Generator ─► Answer
+Documents ─► Loader ─► Splitter ─► Enrichers ─► Embeddings ─► VectorStore
+                                   (optional)                     │
+Question ──────────────────────► Retriever ◄──────────────────────┘
+                                     │
+                          Reranker ─► Compressor (both optional)
+                                     │
+                                     ▼
+                            Prompt ─► Generator ─► Answer
 ```
 
 | Package        | Base class        | Built-in implementations |
 | -------------- | ----------------- | ------------------------ |
-| `loaders`      | `BaseLoader`      | `TextLoader`, `PDFLoader`, `HTMLLoader`, `DirectoryLoader` |
-| `splitters`    | `BaseSplitter`    | `RecursiveCharacterSplitter`, `CharacterSplitter` |
+| `loaders`      | `BaseLoader`      | `TextLoader`, `CodeLoader`, `PDFLoader`, `HTMLLoader`, `DocxLoader`, `CSVLoader`, `JSONLoader`, `DirectoryLoader` |
+| `splitters`    | `BaseSplitter`    | `RecursiveCharacterSplitter` (language-aware for code), `CharacterSplitter`, `MarkdownSplitter`, `SemanticSplitter`, `ParentChildSplitter` |
+| `enrichers`    | `BaseEnricher`    | `ContextualEnricher`, `EntityEnricher` |
 | `embeddings`   | `BaseEmbeddings`  | `HashingEmbeddings`, `SentenceTransformerEmbeddings`, `OpenAIEmbeddings`, `FakeEmbeddings` (tests) |
-| `vectorstores` | `BaseVectorStore` | `InMemoryVectorStore` (saved as NumPy `.npz`), `FaissVectorStore` (`flat` or `hnsw`) |
-| `retrievers`   | `BaseRetriever`   | `VectorRetriever`, `BM25Retriever`, `HybridRetriever` (reciprocal rank fusion) |
-| `rerankers`    | `BaseReranker`    | `CrossEncoderReranker` |
+| `vectorstores` | `BaseVectorStore` | `InMemoryVectorStore` (saved as NumPy `.npz`), `FaissVectorStore` (`flat` or `hnsw`), `QdrantVectorStore`, `ChromaVectorStore`, `PgVectorStore` |
+| `retrievers`   | `BaseRetriever`   | `VectorRetriever`, `BM25Retriever`, `GraphRetriever`, `HybridRetriever` (reciprocal rank fusion), `ParentDocumentRetriever` |
+| `rerankers`    | `BaseReranker`    | `CrossEncoderReranker`, `LLMReranker`, `APIReranker` (Cohere, Voyage, Jina), `MMRReranker`, `RerankerChain` |
+| `compressors`  | `BaseCompressor`  | `EmbeddingCompressor`, `LLMCompressor` |
 | `generators`   | `BaseGenerator`   | `EchoGenerator`, `AnthropicGenerator`, `OpenAIGenerator`, `OllamaGenerator` |
 | `pipelines`    | `BasePipeline`    | `NaiveRAGPipeline`, `HyDEPipeline`, `MultiQueryPipeline`, `StepBackPipeline`, `IterativeRAGPipeline`, `SelfAskPipeline`, `IRCOTPipeline`, `SelfRAGPipeline`, `AgentPipeline` |
 | `evaluation`   | —                 | `evaluate`; metrics `exact_match`, `contains_answer`, `token_f1`, `hit_rate`, `recall_at_k`, `reciprocal_rank`, `citation_validity`; `LLMJudge` |
@@ -36,6 +40,31 @@ not in its new version are removed from every retriever, new chunks are added, a
 file is not re-embedded. `remove(sources)` and `remove_missing(root)` drop files. The CLI exposes
 these as `easyrag index --update` and `easyrag remove`. Changing any part of a file re-embeds the
 whole file, because chunk ids derive from the document id, which derives from its content.
+
+## Indexing and retrieval extras
+
+- **Enrichers** run once, on chunks new to the index, before they are embedded, and their output
+  is saved with the index: loading an index or `index --update` on unchanged files calls no LLM.
+  An enriched chunk keeps the id of the chunk it came from, so updates still recognise it.
+  `splitter.contextual` adds `ContextualEnricher`; `retriever.graph_entities: llm` adds
+  `EntityEnricher`.
+- **Parent-child** (`splitter.parent_chunk_size`): children carry their parent's id and text in
+  their metadata, so `chunks.jsonl` needs nothing extra; `ParentDocumentRetriever` wraps the
+  configured retriever and swaps children for parents, so every pipeline, filter and fusion step
+  works on parents.
+- **Graph** (`retriever.graph`): `GraphRetriever` is one more leaf in the hybrid fusion. It
+  rebuilds from chunk text and metadata on load, like BM25.
+- **Reranking**: `reranker.provider` is one stage; `reranker.diversity > 0` appends MMR, chained
+  by `RerankerChain`. **Compression** runs last, after reranking, in `BasePipeline.retrieve` (and
+  in multi-query's fused retrieval).
+- **Database stores** (`vectorstores/external.py`): Qdrant, Chroma and pgvector hold the vectors;
+  `chunks.jsonl` still holds the chunks, and `vectors_<i>.npz` only the chunk ids. `load` checks
+  those ids against the database and the pipeline re-embeds if they disagree; a fresh index
+  empties the collection first. A `.npz` written by the in-memory or FAISS store is copied into
+  the database on load, so switching to one needs no re-embedding.
+
+`BaseRetriever.leaves()` lists the retrievers that hold an index (looking through hybrid and parent
+wrappers); `save` / `load` persist each leaf vector retriever's store and rebuild the others.
 
 ## Pipelines
 
