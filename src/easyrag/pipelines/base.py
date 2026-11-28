@@ -10,6 +10,7 @@ from typing import Any, ClassVar, TypeVar
 
 from easyrag.compressors import BaseCompressor
 from easyrag.config import Config
+from easyrag.enrichers import BaseEnricher
 from easyrag.filters import MetadataFilter
 from easyrag.generators.base import BaseGenerator
 from easyrag.prompts import DEFAULT_RAG_PROMPT, SYSTEM_PROMPT
@@ -49,6 +50,7 @@ class BasePipeline(ABC):
         prompt_template: str = DEFAULT_RAG_PROMPT,
         system_prompt: str = SYSTEM_PROMPT,
         filter: MetadataFilter | None = None,
+        enrichers: list[BaseEnricher] | None = None,
         compressor: BaseCompressor | None = None,
     ) -> None:
         self.retriever = retriever
@@ -62,6 +64,9 @@ class BasePipeline(ABC):
         # Every search is restricted to chunks matching this (see `easyrag.filters`); settable
         # between questions, e.g. `pipeline.filter = {"source": "*handbook/*"}`.
         self.filter = filter
+        # Run on chunks new to the index, before they are embedded (contextual retrieval,
+        # entity extraction); see `easyrag.enrichers`.
+        self.enrichers = list(enrichers or [])
         # Trims retrieved passages before generation; see `easyrag.compressors`.
         self.compressor = compressor
         self.chunks: list[Chunk] = []
@@ -108,7 +113,7 @@ class BasePipeline(ABC):
         Chunk ids come from content, so chunks already indexed (re-indexing the same documents)
         are skipped instead of being stored, and retrieved, twice.
         """
-        return self._add_chunks(self.splitter.split_documents(documents))
+        return self._add_chunks(self.splitter.split_documents(documents), documents)
 
     def update(self, documents: list[Document]) -> tuple[int, int]:
         """Index `documents`, replacing what is already indexed from the same source files.
@@ -124,7 +129,7 @@ class BasePipeline(ABC):
             c.id for c in self.chunks if _source_key(c.source) in sources and c.id not in new_ids
         }
         removed = self._remove_ids(stale)
-        return self._add_chunks(new_chunks), removed
+        return self._add_chunks(new_chunks, documents), removed
 
     def remove(self, sources: Iterable[str]) -> int:
         """Remove every chunk from these source files. Returns the number of chunks removed."""
@@ -145,14 +150,21 @@ class BasePipeline(ABC):
         }
         return self.remove(missing)
 
-    def _add_chunks(self, candidates: list[Chunk]) -> int:
-        """Index the chunks not indexed yet. Chunk ids come from content, so this de-duplicates."""
+    def _add_chunks(self, candidates: list[Chunk], documents: list[Document] | None = None) -> int:
+        """Index the chunks not indexed yet. Chunk ids come from content, so this de-duplicates.
+
+        Only these new chunks go through the enrichers, so unchanged files cost no LLM calls.
+        """
         seen = {c.id for c in self.chunks}
         chunks = []
         for chunk in candidates:
             if chunk.id not in seen:
                 seen.add(chunk.id)
                 chunks.append(chunk)
+        if chunks and self.enrichers:
+            by_id = {d.id: d for d in documents or []}
+            for enricher in self.enrichers:
+                chunks = enricher.enrich(chunks, by_id)
         self.retriever.add_chunks(chunks)
         self.chunks.extend(chunks)
         return len(chunks)

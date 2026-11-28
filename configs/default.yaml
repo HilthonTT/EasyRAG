@@ -9,6 +9,7 @@ splitter:
   tokenizer: o200k_base # tokens: tiktoken encoding (--extra tokens) or a Hugging Face model id
   parent_chunk_size: 0 # > 0: search small chunks, give the generator their parent of this size
   breakpoint_percentile: 95 # semantic: start a new chunk at the largest 5% of topic shifts
+  contextual: false # an LLM writes a line of context in front of each chunk while indexing
 
 embedding:
   provider: hash # hash | sentence_transformer | openai | ollama
@@ -28,6 +29,9 @@ retriever:
   method: hybrid # vector | bm25 | hybrid
   top_k: 4
   rrf_k: 60 # reciprocal rank fusion constant (hybrid only)
+  graph: false # also search an entity graph (chunks linked by shared names), fused by RRF
+  graph_entities: heuristic # heuristic | llm (one LLM call per chunk while indexing)
+  graph_hops: 1 # 1 = also reach chunks about entities that co-occur with the query's
 
 reranker:
   provider: none # none | cross_encoder | llm | cohere | voyage | jina

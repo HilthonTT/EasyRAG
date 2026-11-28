@@ -22,6 +22,7 @@ class SplitterConfig:
     tokenizer: str = "o200k_base"  # tokens: tiktoken encoding, or a Hugging Face model id
     parent_chunk_size: int = 0  # > 0: search chunks this small, return parents this large
     breakpoint_percentile: float = 95  # semantic: break at the largest topic shifts
+    contextual: bool = False  # an LLM writes context in front of each chunk while indexing
 
 
 @dataclass
@@ -47,6 +48,9 @@ class RetrieverConfig:
     method: str = "hybrid"  # vector | bm25 | hybrid
     top_k: int = 4
     rrf_k: int = 60  # reciprocal rank fusion constant for hybrid search
+    graph: bool = False  # also search an entity graph, fused with the method above
+    graph_entities: str = "heuristic"  # heuristic | llm (one LLM call per chunk while indexing)
+    graph_hops: int = 1  # also follow entities that appear next to the query's entities
 
 
 @dataclass
@@ -221,6 +225,7 @@ _MINIMUMS: dict[tuple[str, str], int] = {
     ("splitter", "chunk_size"): 1,
     ("splitter", "chunk_overlap"): 0,
     ("splitter", "parent_chunk_size"): 0,
+    ("retriever", "graph_hops"): 0,
     ("reranker", "max_retries"): 0,
     ("embedding", "batch_size"): 1,
     ("embedding", "max_retries"): 0,

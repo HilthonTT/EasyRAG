@@ -16,12 +16,14 @@ from easyrag.config import (
     VectorStoreConfig,
 )
 from easyrag.embeddings import BaseEmbeddings, HashingEmbeddings
+from easyrag.enrichers import BaseEnricher, ContextualEnricher, EntityEnricher
 from easyrag.evaluation.judge import LLMJudge
 from easyrag.generators import BaseGenerator, EchoGenerator
 from easyrag.rerankers import BaseReranker, RerankerChain
 from easyrag.retrievers import (
     BaseRetriever,
     BM25Retriever,
+    GraphRetriever,
     HybridRetriever,
     ParentDocumentRetriever,
     VectorRetriever,
@@ -133,16 +135,26 @@ def build_retriever(
     vectorstore: VectorStoreConfig | None = None,
     index_dir: str = ".rag_index",
 ) -> BaseRetriever:
+    """`method`'s retriever; with `graph`, fused with a `GraphRetriever` by RRF."""
     store_cfg = vectorstore or VectorStoreConfig()
+    if cfg.graph_entities not in ("heuristic", "llm"):
+        raise ValueError(f"Unknown retriever.graph_entities: {cfg.graph_entities!r}")
+    leaves: list[BaseRetriever]
     if cfg.method == "vector":
-        store = build_vectorstore(store_cfg, index_dir)
-        return VectorRetriever(embeddings, store, top_k=cfg.top_k)
-    if cfg.method == "bm25":
-        return BM25Retriever(top_k=cfg.top_k)
-    if cfg.method == "hybrid":
+        leaves = [VectorRetriever(embeddings, build_vectorstore(store_cfg, index_dir))]
+    elif cfg.method == "bm25":
+        leaves = [BM25Retriever()]
+    elif cfg.method == "hybrid":
         dense = VectorRetriever(embeddings, build_vectorstore(store_cfg, index_dir))
-        return HybridRetriever([BM25Retriever(), dense], top_k=cfg.top_k, rrf_k=cfg.rrf_k)
-    raise ValueError(f"Unknown retriever.method: {cfg.method!r}")
+        leaves = [BM25Retriever(), dense]
+    else:
+        raise ValueError(f"Unknown retriever.method: {cfg.method!r}")
+    if cfg.graph:
+        leaves.append(GraphRetriever(hops=cfg.graph_hops))
+    if len(leaves) == 1:
+        leaves[0].top_k = cfg.top_k
+        return leaves[0]
+    return HybridRetriever(leaves, top_k=cfg.top_k, rrf_k=cfg.rrf_k)
 
 
 def build_reranker(
@@ -198,6 +210,38 @@ def build_compressor(
     raise ValueError(f"Unknown compressor.provider: {cfg.provider!r}")
 
 
+def build_enrichers(config: Config, generator: BaseGenerator) -> list[BaseEnricher]:
+    """Index-time LLM steps: contextual retrieval, and LLM entity extraction for the graph."""
+    enrichers: list[BaseEnricher] = []
+    if config.splitter.contextual:
+        enrichers.append(ContextualEnricher(generator))
+    if config.retriever.graph and config.retriever.graph_entities == "llm":
+        enrichers.append(EntityEnricher(generator))
+    return enrichers
+
+
+def check_llm_features(config: Config) -> None:
+    """Refuse LLM-powered retrieval features with the echo generator: it returns its prompt,
+    which as a chunk's context, its entities, a ranking or an extract would quietly corrupt the
+    index or the passages."""
+    if config.generator.provider != "echo":
+        return
+    features = {
+        "splitter.contextual: true": config.splitter.contextual,
+        "retriever.graph_entities: llm": (
+            config.retriever.graph and config.retriever.graph_entities == "llm"
+        ),
+        "reranker.provider: llm": config.reranker.provider == "llm",
+        "compressor.provider: llm": config.compressor.provider == "llm",
+    }
+    used = [name for name, on in features.items() if on]
+    if used:
+        raise ValueError(
+            f"{', '.join(used)} needs an LLM, but generator.provider is echo; "
+            "set generator.provider (anthropic, openai or ollama)"
+        )
+
+
 def build_generator(cfg: GeneratorConfig, section: str = "generator") -> BaseGenerator:
     if cfg.provider == "echo":
         return EchoGenerator()
@@ -245,6 +289,7 @@ def cached_generator(generator: BaseGenerator, cfg: CacheConfig) -> BaseGenerato
 def build_components(config: Config) -> dict[str, Any]:
     """Keyword arguments for any `BasePipeline` subclass constructor."""
     config.validate()
+    check_llm_features(config)
     embeddings = cached_embeddings(build_embeddings(config.embedding), config.cache)
     generator = cached_generator(build_generator(config.generator), config.cache)
     retriever = build_retriever(
@@ -259,6 +304,7 @@ def build_components(config: Config) -> dict[str, Any]:
         "reranker": build_reranker(config.reranker, embeddings, generator),
         "top_k": config.retriever.top_k,
         "fetch_k": config.reranker.fetch_k,
+        "enrichers": build_enrichers(config, generator),
         "compressor": build_compressor(config.compressor, embeddings, generator),
     }
 
