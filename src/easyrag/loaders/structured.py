@@ -66,7 +66,9 @@ class JSONLoader(BaseLoader):
         text = self.path.read_text(encoding=self.encoding, errors="replace")
         records: list[tuple[int | None, Any]] = []
         if self.path.suffix.lower() in (".jsonl", ".ndjson"):
-            for line_number, line in enumerate(text.splitlines(), start=1):
+            # Only a newline ends a record: splitlines() would also split on U+2028, U+0085
+            # and others, which are legal unescaped inside JSON strings.
+            for line_number, line in enumerate(text.split("\n"), start=1):
                 if not line.strip():
                     continue
                 try:

@@ -53,6 +53,13 @@ def _matches(value: Any, want: Any) -> bool:
         return str(value).lower() == str(want).lower()
     if bool(value == want) or str(value) == str(want):
         return True  # checked first, so a literal value like "notes[1].md" matches itself
+    # Windows sources are stored with backslashes; "docs/a.md" should still match them
+    if (
+        isinstance(want, str)
+        and "\\" in str(value) + want
+        and str(value).replace("\\", "/") == want.replace("\\", "/")
+    ):
+        return True
     if isinstance(want, str) and _GLOB_CHARS.intersection(want):
         return fnmatchcase(str(value).replace("\\", "/"), want.replace("\\", "/"))
     return False

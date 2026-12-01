@@ -21,7 +21,7 @@ class SplitterConfig:
     length: str = "chars"  # chars | tokens: the unit of chunk_size and chunk_overlap
     tokenizer: str = "o200k_base"  # tokens: tiktoken encoding, or a Hugging Face model id
     parent_chunk_size: int = 0  # > 0: search chunks this small, return parents this large
-    breakpoint_percentile: float = 95  # semantic: break at the largest topic shifts
+    breakpoint_percentile: float = 95.0  # semantic: break at the largest topic shifts
     contextual: bool = False  # an LLM writes context in front of each chunk while indexing
 
 

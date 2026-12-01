@@ -12,7 +12,7 @@ from easyrag.compressors import BaseCompressor
 from easyrag.config import Config
 from easyrag.enrichers import BaseEnricher
 from easyrag.filters import MetadataFilter
-from easyrag.generators.base import BaseGenerator
+from easyrag.generators.base import BaseGenerator, map_in_context
 from easyrag.prompts import DEFAULT_RAG_PROMPT, SYSTEM_PROMPT
 from easyrag.rerankers.base import BaseReranker
 from easyrag.retrievers.base import BaseRetriever
@@ -100,7 +100,7 @@ class BasePipeline(ABC):
         if workers == 1 or len(questions) < 2:
             return [self.run(q) for q in questions]
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            return list(pool.map(self.run, questions))
+            return map_in_context(pool, self.run, questions)
 
     def stream(self, question: str) -> tuple[list[RetrievedChunk], Iterator[str]]:
         """Return the contexts and an iterator over the answer text."""

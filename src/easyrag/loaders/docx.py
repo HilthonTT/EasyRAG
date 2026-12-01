@@ -10,6 +10,7 @@ from easyrag.schema import Document
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _DC = "{http://purl.org/dc/elements/1.1/}"
+_MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 
 
 class DocxLoader(BaseLoader):
@@ -45,15 +46,7 @@ def _lines(parent: ET.Element, styles: dict[str, int]) -> Iterator[str]:
         if element.tag == f"{_W}p":
             yield _paragraph(element, styles)
         elif element.tag == f"{_W}tbl":
-            rows = []
-            for row in element.iter(f"{_W}tr"):
-                cells = [
-                    " ".join(_text(p) for p in cell.iter(f"{_W}p")).strip()
-                    for cell in row.iter(f"{_W}tc")
-                ]
-                if any(cells):
-                    rows.append(" | ".join(cells))
-            yield "\n".join(rows)
+            yield _table(element)
         elif element.tag == f"{_W}sdt":  # content control: its blocks are in sdtContent
             content = element.find(f"{_W}sdtContent")
             if content is not None:
@@ -79,16 +72,49 @@ def _paragraph(p: ET.Element, styles: dict[str, int]) -> str:
     return text
 
 
-def _text(p: ET.Element) -> str:
+def _table(table: ET.Element) -> str:
+    """One line per row, cells joined by " | ". Only direct children are read: `iter()` would
+    also find the rows and cells of a nested table and repeat its text."""
+    rows = []
+    for row in table.findall(f"{_W}tr"):
+        cells = [_cell_text(cell).strip() for cell in row.findall(f"{_W}tc")]
+        if any(cells):
+            rows.append(" | ".join(cells))
+    return "\n".join(rows)
+
+
+def _cell_text(container: ET.Element) -> str:
     parts = []
-    for node in p.iter():
-        if node.tag == f"{_W}t":
-            parts.append(node.text or "")
-        elif node.tag == f"{_W}tab":
-            parts.append("\t")
-        elif node.tag in (f"{_W}br", f"{_W}cr"):
-            parts.append("\n")
+    for element in container:
+        if element.tag == f"{_W}p":
+            parts.append(_text(element))
+        elif element.tag == f"{_W}tbl":  # a nested table, read once
+            parts.append(_table(element).replace("\n", " "))
+        elif element.tag == f"{_W}sdt":
+            content = element.find(f"{_W}sdtContent")
+            if content is not None:
+                parts.append(_cell_text(content))
+    return " ".join(part for part in parts if part.strip())
+
+
+def _text(p: ET.Element) -> str:
+    parts: list[str] = []
+    _collect_text(p, parts)
     return "".join(parts)
+
+
+def _collect_text(node: ET.Element, parts: list[str]) -> None:
+    for child in node:
+        if child.tag == f"{_W}t":
+            parts.append(child.text or "")
+        elif child.tag == f"{_W}tab":
+            parts.append("\t")
+        elif child.tag in (f"{_W}br", f"{_W}cr"):
+            parts.append("\n")
+        elif child.tag != f"{_MC}Fallback":
+            # Word stores a text box twice, as a drawing (mc:Choice) and as VML
+            # (mc:Fallback); reading both would repeat its text.
+            _collect_text(child, parts)
 
 
 def _heading_styles(xml: bytes) -> dict[str, int]:

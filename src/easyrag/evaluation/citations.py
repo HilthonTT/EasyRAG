@@ -11,7 +11,8 @@ import re
 from dataclasses import dataclass, field
 
 # [1], [2][3], [1, 2] and [1-3]
-_MARKER = re.compile(r"\[(\d+(?:\s*[,–-]\s*\d+)*)\]")
+# Not right after a word character: arr[0] and x[1] are code, not citations.
+_MARKER = re.compile(r"(?<!\w)\[(\d+(?:\s*[,–-]\s*\d+)*)\]")
 _SPACE_BEFORE_PUNCT = re.compile(r"\s+([.,;:!?])")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
 

@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
-from easyrag.generators.base import BaseGenerator
+from easyrag.generators.base import BaseGenerator, map_in_context
 from easyrag.schema import Chunk, Document
 
 CONTEXT_PROMPT = """<document>
@@ -61,7 +61,7 @@ class _ParallelEnricher(BaseEnricher):
         if self.workers == 1 or len(chunks) < 2:
             return [one(c) for c in chunks]
         with ThreadPoolExecutor(max_workers=self.workers) as pool:
-            return list(pool.map(one, chunks))
+            return map_in_context(pool, one, chunks)
 
     @abstractmethod
     def enrich_one(self, chunk: Chunk, document: Document | None) -> Chunk: ...

@@ -56,13 +56,14 @@ class _TextExtractor(HTMLParser):
 
 
 class HTMLLoader(BaseLoader):
-    def __init__(self, path: str | Path, encoding: str = "utf-8") -> None:
+    def __init__(self, path: str | Path, encoding: str = "utf-8-sig") -> None:
         self.path = Path(path)
         self.encoding = encoding
 
     def load(self) -> list[Document]:
         parser = _TextExtractor()
         parser.feed(self.path.read_text(encoding=self.encoding, errors="replace"))
+        parser.close()  # flushes trailing text held back, e.g. after a bare "&"
         lines = (" ".join(line.split()) for line in "".join(parser.parts).splitlines())
         content = "\n".join(line for line in lines if line)
         metadata = {"source": str(self.path), "title": parser.title.strip()}

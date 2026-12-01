@@ -74,6 +74,10 @@ class PgVectorStore(ExternalVectorStore):
         with self._lock:
             if not self._exists():
                 return []
+            # An HNSW scan returns at most hnsw.ef_search rows (default 40), whatever the
+            # LIMIT: widen it so top_k / fetch_k and filtered searches are not cut short.
+            ef_search = min(max(limit, 40), 1000)  # pgvector's allowed range ends at 1000
+            self.conn.execute("SELECT set_config('hnsw.ef_search', %s, false)", (str(ef_search),))
             rows = self.conn.execute(
                 f"SELECT id, 1 - (embedding <=> %s) FROM {self.table} "
                 "ORDER BY embedding <=> %s LIMIT %s",

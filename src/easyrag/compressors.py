@@ -14,7 +14,7 @@ from dataclasses import replace
 import numpy as np
 
 from easyrag.embeddings.base import BaseEmbeddings
-from easyrag.generators.base import BaseGenerator
+from easyrag.generators.base import BaseGenerator, map_in_context
 from easyrag.schema import RetrievedChunk
 from easyrag.text import sentence_spans
 from easyrag.vectorstores.base import normalize_rows
@@ -111,7 +111,7 @@ class LLMCompressor(BaseCompressor):
             kept = [one(r) for r in results]
         else:
             with ThreadPoolExecutor(max_workers=self.workers) as pool:
-                kept = list(pool.map(one, results))
+                kept = map_in_context(pool, one, results)
         return [r for r in kept if r is not None]
 
 
