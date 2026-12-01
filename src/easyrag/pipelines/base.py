@@ -141,12 +141,11 @@ class BasePipeline(ABC):
 
         Chunks without a source, e.g. documents indexed from strings, are kept.
         """
+        sources = {c.source for c in self.chunks if c.source}  # check each file once, not per chunk
         missing = {
-            c.source
-            for c in self.chunks
-            if c.source
-            and (root is None or _is_under(c.source, root))
-            and not Path(c.source).exists()
+            source
+            for source in sources
+            if (root is None or _is_under(source, root)) and not Path(source).exists()
         }
         return self.remove(missing)
 

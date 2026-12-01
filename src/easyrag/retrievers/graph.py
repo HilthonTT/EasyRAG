@@ -186,13 +186,21 @@ class GraphRetriever(BaseRetriever):
         if not n or not seeds:
             return []
 
+        mentions: dict[str, set[int]] = {}  # chunks_mentioning builds a set: once per entity
+
+        def mentioning(entity: str) -> set[int]:
+            if entity not in mentions:
+                mentions[entity] = self.chunks_mentioning(entity)
+            return mentions[entity]
+
         def idf(entity: str) -> float:
-            return math.log(1 + n / max(1, len(self.chunks_mentioning(entity))))
+            return math.log(1 + n / max(1, len(mentioning(entity))))
 
         scores: defaultdict[int, float] = defaultdict(float)
         for entity in seeds:
-            for i in self.chunks_mentioning(entity):
-                scores[i] += idf(entity)
+            weight = idf(entity)
+            for i in mentioning(entity):
+                scores[i] += weight
         if self.hops:
             hop_weights: dict[str, float] = {}
             for entity in seeds:
@@ -201,7 +209,7 @@ class GraphRetriever(BaseRetriever):
                         weight = self.hop_decay * idf(neighbor)
                         hop_weights[neighbor] = max(hop_weights.get(neighbor, 0.0), weight)
             for neighbor, weight in hop_weights.items():
-                for i in self.chunks_mentioning(neighbor):
+                for i in mentioning(neighbor):
                     scores[i] += weight
 
         predicate = compile_filter(filter)
