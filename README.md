@@ -87,12 +87,17 @@ code records its `language`. Hidden folders (`.git`, `.venv`, `.rag_index`), `no
 | `splitter.length: tokens` | Measures `chunk_size` in tokens (`--extra tokens`), or with your embedding model's tokenizer (`splitter.tokenizer: BAAI/bge-small-en-v1.5`) |
 | `splitter.parent_chunk_size: 2000` | Small-to-big: searches small chunks, gives the generator the larger section around each |
 | `splitter.contextual: true` | Contextual retrieval: an LLM writes a sentence placing each chunk in its document, which is embedded and searched with it (one LLM call per new chunk; turn on `cache.llm`) |
+| `splitter.keywords: 5` | An LLM adds search keywords, synonyms included, to each chunk ("Keywords: PTO; vacation; ..."), so a question can match words the text never uses (one LLM call per new chunk) |
+| `splitter.questions: 3` | An LLM adds questions each chunk answers; a user's question matches a written question better than the statement answering it (one LLM call per new chunk) |
+| `splitter.raptor: true` | RAPTOR: clusters each file's chunks by embedding and indexes an LLM summary of each cluster, then summaries of summaries (`raptor_levels`, `raptor_cluster_size`), so questions about a whole document can match. Rebuilt for a file when its chunks change |
 
 ## Retrieval
 
 | Setting | What it does |
 | ------- | ------------ |
 | `vectorstore.provider: qdrant` / `chroma` / `pgvector` | Vectors in a database. Qdrant and Chroma run locally in `<index_dir>/<provider>` or on a server (`vectorstore.url`); pgvector needs `vectorstore.url: postgresql://...`. `vectorstore.collection` names the collection or table, which a fresh `easyrag index` empties |
+| `retriever.fusion: weighted` | Hybrid search adds min-max scaled BM25 and vector scores instead of fusing ranks (RRF), so a near-exact keyword hit can outweigh several weak vector hits. `retriever.keyword_weight` (0 to 1, default 0.5) sets BM25's share in either mode |
+| `retriever.min_score: 0.2` | Drops vector results less similar than this (cosine), so an unanswerable question gets fewer passages instead of the least bad ones |
 | `retriever.graph: true` | Also search an entity graph, fused with the other retrievers: chunks are linked by the names they share, so "who leads the team that builds Nimbus" can reach the chunk about the team's lead. Entities come from a heuristic, or an LLM with `graph_entities: llm` |
 | `reranker.provider: llm` | The generator ranks the `fetch_k` candidates in one call |
 | `reranker.provider: cohere` / `voyage` / `jina` | Hosted rerankers (`COHERE_API_KEY`, `VOYAGE_API_KEY`, `JINA_API_KEY`), or a compatible self-hosted server (`reranker.base_url`) |
