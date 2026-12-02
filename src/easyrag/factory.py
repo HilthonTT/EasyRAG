@@ -16,7 +16,13 @@ from easyrag.config import (
     VectorStoreConfig,
 )
 from easyrag.embeddings import BaseEmbeddings, HashingEmbeddings
-from easyrag.enrichers import BaseEnricher, ContextualEnricher, EntityEnricher
+from easyrag.enrichers import (
+    BaseEnricher,
+    ContextualEnricher,
+    EntityEnricher,
+    KeywordEnricher,
+    QuestionEnricher,
+)
 from easyrag.evaluation.judge import LLMJudge
 from easyrag.generators import BaseGenerator, EchoGenerator
 from easyrag.rerankers import BaseReranker, RerankerChain
@@ -211,10 +217,16 @@ def build_compressor(
 
 
 def build_enrichers(config: Config, generator: BaseGenerator) -> list[BaseEnricher]:
-    """Index-time LLM steps: contextual retrieval, and LLM entity extraction for the graph."""
+    """Index-time LLM steps: contextual retrieval, keywords and questions per chunk, and LLM
+    entity extraction for the graph. Context comes first: it is written from the chunk's own
+    text, before keywords and questions are added to it."""
     enrichers: list[BaseEnricher] = []
     if config.splitter.contextual:
         enrichers.append(ContextualEnricher(generator))
+    if config.splitter.keywords:
+        enrichers.append(KeywordEnricher(generator, config.splitter.keywords))
+    if config.splitter.questions:
+        enrichers.append(QuestionEnricher(generator, config.splitter.questions))
     if config.retriever.graph and config.retriever.graph_entities == "llm":
         enrichers.append(EntityEnricher(generator))
     return enrichers
@@ -228,6 +240,8 @@ def check_llm_features(config: Config) -> None:
         return
     features = {
         "splitter.contextual: true": config.splitter.contextual,
+        "splitter.keywords": config.splitter.keywords > 0,
+        "splitter.questions": config.splitter.questions > 0,
         "retriever.graph_entities: llm": (
             config.retriever.graph and config.retriever.graph_entities == "llm"
         ),

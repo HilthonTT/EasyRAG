@@ -38,8 +38,23 @@ are none, reply NONE.
 Passage:
 {chunk}"""
 
+KEYWORD_PROMPT = """List the {count} most important keywords or short key phrases of the \
+passage: the terms someone searching for it would type, including synonyms the passage does not \
+use itself. Write one per line, with no numbering or explanation.
+
+Passage:
+{chunk}"""
+
+QUESTION_PROMPT = """Write {count} different questions that the passage answers, the way a \
+user would ask them. Write one per line, with no numbering or answers.
+
+Passage:
+{chunk}"""
+
 CONTEXT_KEY = "context"
 ENTITIES_KEY = "entities"
+KEYWORDS_KEY = "keywords"
+QUESTIONS_KEY = "questions"
 
 
 class BaseEnricher(ABC):
@@ -111,13 +126,69 @@ class EntityEnricher(_ParallelEnricher):
         return replace(chunk, metadata={**chunk.metadata, ENTITIES_KEY: parse_entities(reply)})
 
 
-def parse_entities(reply: str) -> list[str]:
+class _ListEnricher(_ParallelEnricher):
+    """An LLM writes up to `count` lines about each chunk (`prompt`), stored in
+    `metadata[key]` and appended to the chunk's text under `label`, so embeddings and BM25 match
+    them (RAGFlow's auto-keywords / auto-questions)."""
+
+    prompt: str
+    key: str
+    label: str
+
+    def __init__(self, generator: BaseGenerator, count: int = 5, workers: int = 4) -> None:
+        super().__init__(generator, workers)
+        if count < 1:
+            raise ValueError("count must be at least 1")
+        self.count = count
+
+    def enrich_one(self, chunk: Chunk, document: Document | None) -> Chunk:
+        reply = self.generator.generate(self.prompt.format(count=self.count, chunk=chunk.content))
+        items = parse_entities(reply, max_length=200)[: self.count]
+        if not items:
+            return chunk
+        return replace(
+            chunk,
+            content=f"{chunk.content}\n\n{self.label}: {self.join(items)}",
+            metadata={**chunk.metadata, self.key: items},
+        )
+
+    @staticmethod
+    def join(items: list[str]) -> str:
+        return "; ".join(items)
+
+
+class KeywordEnricher(_ListEnricher):
+    """Adds LLM-chosen keywords, synonyms included, to each chunk: "Keywords: PTO; vacation; ...".
+    A question using a word the chunk never says ("vacation" for "paid leave") then still finds
+    it by BM25, and its embedding moves closer. One LLM call per chunk."""
+
+    prompt = KEYWORD_PROMPT
+    key = KEYWORDS_KEY
+    label = "Keywords"
+
+
+class QuestionEnricher(_ListEnricher):
+    """Adds questions the chunk answers: "Questions: How long is parental leave? ...". Users ask
+    questions, and a question matches another question better than it matches the statement
+    answering it (as in HyDE, but paid once while indexing, not per query). One LLM call per
+    chunk."""
+
+    prompt = QUESTION_PROMPT
+    key = QUESTIONS_KEY
+    label = "Questions"
+
+    @staticmethod
+    def join(items: list[str]) -> str:
+        return " ".join(items)
+
+
+def parse_entities(reply: str, max_length: int = 80) -> list[str]:
     """Entity names from an LLM reply with one per line (bullets and numbering removed)."""
     entities: list[str] = []
     seen: set[str] = set()
     for line in reply.splitlines():
         name = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", line).strip().strip("\"'`").strip()
-        if not name or name.upper() == "NONE" or len(name) > 80:
+        if not name or name.upper() == "NONE" or len(name) > max_length:
             continue
         if name.casefold() not in seen:
             seen.add(name.casefold())

@@ -10,6 +10,8 @@ splitter:
   parent_chunk_size: 0 # > 0: search small chunks, give the generator their parent of this size
   breakpoint_percentile: 95 # semantic: start a new chunk at the largest 5% of topic shifts
   contextual: false # an LLM writes a line of context in front of each chunk while indexing
+  keywords: 0 # > 0: an LLM adds this many search keywords (synonyms too) to each chunk
+  questions: 0 # > 0: an LLM adds this many questions each chunk answers
 
 embedding:
   provider: hash # hash | sentence_transformer | openai | ollama

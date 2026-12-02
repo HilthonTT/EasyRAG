@@ -23,6 +23,8 @@ class SplitterConfig:
     parent_chunk_size: int = 0  # > 0: search chunks this small, return parents this large
     breakpoint_percentile: float = 95.0  # semantic: break at the largest topic shifts
     contextual: bool = False  # an LLM writes context in front of each chunk while indexing
+    keywords: int = 0  # > 0: an LLM adds this many search keywords to each chunk while indexing
+    questions: int = 0  # > 0: an LLM adds this many questions each chunk answers
 
 
 @dataclass
@@ -225,6 +227,8 @@ _MINIMUMS: dict[tuple[str, str], int] = {
     ("splitter", "chunk_size"): 1,
     ("splitter", "chunk_overlap"): 0,
     ("splitter", "parent_chunk_size"): 0,
+    ("splitter", "keywords"): 0,
+    ("splitter", "questions"): 0,
     ("retriever", "graph_hops"): 0,
     ("reranker", "max_retries"): 0,
     ("embedding", "batch_size"): 1,
