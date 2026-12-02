@@ -34,6 +34,9 @@ retriever:
   graph: false # also search an entity graph (chunks linked by shared names), fused by RRF
   graph_entities: heuristic # heuristic | llm (one LLM call per chunk while indexing)
   graph_hops: 1 # 1 = also reach chunks about entities that co-occur with the query's
+  fusion: rrf # hybrid: rrf (ranks only) | weighted (min-max scaled scores, as in RAGFlow)
+  keyword_weight: 0.5 # hybrid: BM25's share against vector search, 0 to 1
+  min_score: 0.0 # > 0: drop vector results less similar (cosine) than this, e.g. 0.2
 
 reranker:
   provider: none # none | cross_encoder | llm | cohere | voyage | jina

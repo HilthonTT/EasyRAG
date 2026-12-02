@@ -18,10 +18,15 @@ class VectorRetriever(BaseRetriever):
         embeddings: BaseEmbeddings,
         vectorstore: BaseVectorStore | None = None,
         top_k: int = 4,
+        min_score: float = 0.0,
     ) -> None:
         super().__init__(top_k)
         self.embeddings = embeddings
         self.vectorstore = vectorstore if vectorstore is not None else InMemoryVectorStore()
+        # > 0: drop results less similar (cosine) than this, as RAGFlow's similarity threshold.
+        # Then a question the index cannot answer gets fewer, or no, passages instead of the
+        # least bad ones. 0 keeps everything.
+        self.min_score = min_score
 
     def add_chunks(self, chunks: list[Chunk]) -> None:
         if chunks:
@@ -37,5 +42,9 @@ class VectorRetriever(BaseRetriever):
         embedding = self.embeddings.embed_query(query)
         predicate = compile_filter(filter)
         if predicate is None:  # stores written before filtering existed take no filter argument
-            return self.vectorstore.search(embedding, top_k or self.top_k)
-        return self.vectorstore.search(embedding, top_k or self.top_k, filter=predicate)
+            results = self.vectorstore.search(embedding, top_k or self.top_k)
+        else:
+            results = self.vectorstore.search(embedding, top_k or self.top_k, filter=predicate)
+        if self.min_score > 0:
+            results = [r for r in results if r.score >= self.min_score]
+        return results

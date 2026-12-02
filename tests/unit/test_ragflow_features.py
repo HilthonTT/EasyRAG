@@ -1,4 +1,5 @@
-"""Features adapted from RAGFlow: auto-keywords and auto-questions."""
+"""Features adapted from RAGFlow: auto-keywords and auto-questions, weighted hybrid
+fusion, and a similarity threshold."""
 
 from __future__ import annotations
 
@@ -6,11 +7,13 @@ import pytest
 
 from easyrag import Document, NaiveRAGPipeline
 from easyrag.config import Config
+from easyrag.embeddings import HashingEmbeddings
 from easyrag.enrichers import KEYWORDS_KEY, QUESTIONS_KEY, KeywordEnricher, QuestionEnricher
-from easyrag.factory import build_components
+from easyrag.factory import build_components, build_retriever
 from easyrag.generators.base import BaseGenerator
-from easyrag.retrievers import BM25Retriever
-from easyrag.schema import Chunk
+from easyrag.retrievers import BM25Retriever, HybridRetriever, VectorRetriever
+from easyrag.retrievers.hybrid import weighted_score_fusion
+from easyrag.schema import Chunk, RetrievedChunk
 
 
 class _Scripted(BaseGenerator):
@@ -66,9 +69,64 @@ def test_keywords_let_bm25_find_a_chunk_by_a_synonym() -> None:
     assert "paid time off" in hit.chunk.content
 
 
+# --- weighted fusion and similarity threshold -------------------------------------------------
+
+
+def _results(*pairs: tuple[str, float]) -> list[RetrievedChunk]:
+    return [RetrievedChunk(_chunk(cid, cid), score) for cid, score in pairs]
+
+
+def test_weighted_fusion_scales_each_list_and_weighs_them() -> None:
+    keyword = _results(("a", 12.0), ("b", 4.0), ("c", 2.0))  # unbounded BM25 scores
+    vector = _results(("b", 0.9), ("c", 0.8), ("d", 0.1))  # cosines
+    fused = {r.chunk.id: r.score for r in weighted_score_fusion([keyword, vector], [0.7, 0.3])}
+    assert fused["a"] == pytest.approx(0.7)  # top keyword hit, absent from vector
+    assert fused["b"] == pytest.approx(0.7 * 0.2 + 0.3 * 1.0)
+    assert fused["d"] == pytest.approx(0.0)
+    assert max(fused, key=fused.__getitem__) == "a"
+
+
+def test_weighted_fusion_missing_list_counts_as_zero() -> None:
+    # a lone hit scales to 1 in its list; the empty list contributes 0 of its half
+    assert weighted_score_fusion([_results(("a", 3.0)), []])[0].score == pytest.approx(0.5)
+
+
+def test_hybrid_rejects_unknown_fusion() -> None:
+    with pytest.raises(ValueError, match="fusion"):
+        HybridRetriever([BM25Retriever()], fusion="sum")
+
+
+def test_keyword_weight_one_ranks_by_bm25_alone() -> None:
+    config = Config.from_dict(
+        {"retriever": {"method": "hybrid", "fusion": "weighted", "keyword_weight": 1.0}}
+    ).retriever
+    retriever = build_retriever(config, HashingEmbeddings())
+    assert isinstance(retriever, HybridRetriever)
+    assert retriever.weights == [2.0, 0.0]
+    chunks = [_chunk("the zebra eats grass", "z"), _chunk("lions eat meat", "l")]
+    retriever.add_chunks(chunks)
+    assert retriever.retrieve("zebra", 1)[0].chunk.id == "z"
+
+
+def test_default_hybrid_weights_are_unchanged() -> None:
+    retriever = build_retriever(Config().retriever, HashingEmbeddings())
+    assert isinstance(retriever, HybridRetriever)
+    assert retriever.weights == [1.0, 1.0] and retriever.fusion == "rrf"
+
+
+def test_min_score_drops_dissimilar_vector_results() -> None:
+    retriever = VectorRetriever(HashingEmbeddings(), min_score=0.5)
+    retriever.add_chunks([_chunk("parental leave lasts sixteen weeks", "p")])
+    assert retriever.retrieve("parental leave lasts sixteen weeks", 4)[0].chunk.id == "p"
+    assert retriever.retrieve("quarterly revenue of the zinc mine", 4) == []
+
+
 @pytest.mark.parametrize(
     "values",
     [
+        {"retriever": {"fusion": "sum"}},
+        {"retriever": {"keyword_weight": 1.5}},
+        {"retriever": {"min_score": 1.0}},
         {"splitter": {"keywords": -1}},
         {"splitter": {"questions": -1}},
     ],

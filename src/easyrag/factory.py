@@ -141,26 +141,39 @@ def build_retriever(
     vectorstore: VectorStoreConfig | None = None,
     index_dir: str = ".rag_index",
 ) -> BaseRetriever:
-    """`method`'s retriever; with `graph`, fused with a `GraphRetriever` by RRF."""
+    """`method`'s retriever; with `graph`, fused with a `GraphRetriever` (by `fusion`).
+
+    In hybrid search BM25 weighs `2 * keyword_weight` and vector search
+    `2 * (1 - keyword_weight)`, so the default 0.5 gives both, and the graph, a weight of 1.
+    """
     store_cfg = vectorstore or VectorStoreConfig()
     if cfg.graph_entities not in ("heuristic", "llm"):
         raise ValueError(f"Unknown retriever.graph_entities: {cfg.graph_entities!r}")
+
+    def dense() -> VectorRetriever:
+        store = build_vectorstore(store_cfg, index_dir)
+        return VectorRetriever(embeddings, store, min_score=cfg.min_score)
+
     leaves: list[BaseRetriever]
+    weights: list[float]
     if cfg.method == "vector":
-        leaves = [VectorRetriever(embeddings, build_vectorstore(store_cfg, index_dir))]
+        leaves, weights = [dense()], [1.0]
     elif cfg.method == "bm25":
-        leaves = [BM25Retriever()]
+        leaves, weights = [BM25Retriever()], [1.0]
     elif cfg.method == "hybrid":
-        dense = VectorRetriever(embeddings, build_vectorstore(store_cfg, index_dir))
-        leaves = [BM25Retriever(), dense]
+        leaves = [BM25Retriever(), dense()]
+        weights = [2 * cfg.keyword_weight, 2 * (1 - cfg.keyword_weight)]
     else:
         raise ValueError(f"Unknown retriever.method: {cfg.method!r}")
     if cfg.graph:
         leaves.append(GraphRetriever(hops=cfg.graph_hops))
+        weights.append(1.0)
     if len(leaves) == 1:
         leaves[0].top_k = cfg.top_k
         return leaves[0]
-    return HybridRetriever(leaves, top_k=cfg.top_k, rrf_k=cfg.rrf_k)
+    return HybridRetriever(
+        leaves, weights=weights, top_k=cfg.top_k, rrf_k=cfg.rrf_k, fusion=cfg.fusion
+    )
 
 
 def build_reranker(
