@@ -184,4 +184,4 @@ def _pack(vector: list[float]) -> bytes:
 
 
 def _unpack(blob: bytes) -> list[float]:
-    return [float(x) for x in np.frombuffer(blob, dtype=np.float32)]
+    return np.frombuffer(blob, dtype=np.float32).tolist()  # type: ignore[no-any-return]

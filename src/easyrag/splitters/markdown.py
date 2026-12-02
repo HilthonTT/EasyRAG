@@ -8,7 +8,7 @@ from easyrag.splitters.base import BaseSplitter
 from easyrag.splitters.length import LengthFunction
 from easyrag.splitters.recursive import RecursiveCharacterSplitter
 
-_HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
+_HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
 _FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
 
 SECTION_SEPARATOR = " > "

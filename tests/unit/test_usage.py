@@ -61,7 +61,7 @@ def test_anthropic_records_usage_including_cached_input() -> None:
 
 def _openai(create: Any) -> OpenAIGenerator:
     gen = OpenAIGenerator.__new__(OpenAIGenerator)
-    gen.model, gen.max_tokens = "m", 10
+    gen.model, gen.max_tokens, gen.base_url = "m", 10, ""
     gen.client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
     return gen
 

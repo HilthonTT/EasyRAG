@@ -21,8 +21,13 @@ class SplitterConfig:
     length: str = "chars"  # chars | tokens: the unit of chunk_size and chunk_overlap
     tokenizer: str = "o200k_base"  # tokens: tiktoken encoding, or a Hugging Face model id
     parent_chunk_size: int = 0  # > 0: search chunks this small, return parents this large
-    breakpoint_percentile: float = 95  # semantic: break at the largest topic shifts
+    breakpoint_percentile: float = 95.0  # semantic: break at the largest topic shifts
     contextual: bool = False  # an LLM writes context in front of each chunk while indexing
+    keywords: int = 0  # > 0: an LLM adds this many search keywords to each chunk while indexing
+    questions: int = 0  # > 0: an LLM adds this many questions each chunk answers
+    raptor: bool = False  # also index a tree of LLM summaries of each source's chunks (RAPTOR)
+    raptor_cluster_size: int = 8  # raptor: chunks (or summaries) summarized together
+    raptor_levels: int = 3  # raptor: summary levels at most (summaries of summaries, ...)
 
 
 @dataclass
@@ -51,6 +56,9 @@ class RetrieverConfig:
     graph: bool = False  # also search an entity graph, fused with the method above
     graph_entities: str = "heuristic"  # heuristic | llm (one LLM call per chunk while indexing)
     graph_hops: int = 1  # also follow entities that appear next to the query's entities
+    fusion: str = "rrf"  # hybrid: rrf (ranks) | weighted (scaled scores, as RAGFlow)
+    keyword_weight: float = 0.5  # hybrid: BM25's share against vector search (0 to 1)
+    min_score: float = 0.0  # > 0: drop vector results less similar (cosine) than this
 
 
 @dataclass
@@ -184,6 +192,18 @@ class Config:
                 "splitter.breakpoint_percentile must be above 0 and at most 100, got "
                 f"{self.splitter.breakpoint_percentile}"
             )
+        if self.retriever.fusion not in ("rrf", "weighted"):
+            raise ValueError(f"Unknown retriever.fusion: {self.retriever.fusion!r}")
+        if not 0 <= self.retriever.keyword_weight <= 1:
+            raise ValueError(
+                "retriever.keyword_weight must be between 0 and 1, got "
+                f"{self.retriever.keyword_weight}"
+            )
+        if not 0 <= self.retriever.min_score < 1:
+            raise ValueError(
+                "retriever.min_score must be at least 0 and below 1, got "
+                f"{self.retriever.min_score}"
+            )
         if not 0 <= self.reranker.diversity < 1:
             raise ValueError(
                 f"reranker.diversity must be at least 0 and below 1, got {self.reranker.diversity}"
@@ -225,6 +245,10 @@ _MINIMUMS: dict[tuple[str, str], int] = {
     ("splitter", "chunk_size"): 1,
     ("splitter", "chunk_overlap"): 0,
     ("splitter", "parent_chunk_size"): 0,
+    ("splitter", "keywords"): 0,
+    ("splitter", "questions"): 0,
+    ("splitter", "raptor_cluster_size"): 2,
+    ("splitter", "raptor_levels"): 1,
     ("retriever", "graph_hops"): 0,
     ("reranker", "max_retries"): 0,
     ("embedding", "batch_size"): 1,

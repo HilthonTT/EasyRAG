@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+import contextvars
 import threading
 from abc import ABC, abstractmethod
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import Executor
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from typing import TypeVar
+
+T = TypeVar("T")
+R = TypeVar("R")
 
 # Guards the running totals: generators may be called from several threads (parallel eval).
 _USAGE_LOCK = threading.RLock()
@@ -34,6 +40,18 @@ class Usage:
             self.input_tokens - other.input_tokens,
             self.output_tokens - other.output_tokens,
         )
+
+
+def map_in_context(pool: Executor, fn: Callable[[T], R], items: Iterable[T]) -> list[R]:
+    """`list(pool.map(fn, items))`, but each call runs in a copy of the caller's context.
+
+    Worker threads do not inherit context variables, so without this the LLM calls made in a
+    pool escape the caller's `track_usage` scope and per-question usage is under-counted. Each
+    task gets its own copy (one Context cannot be entered by two threads at once); the copies
+    share the caller's `Usage` objects, so the counts still land in the right scope.
+    """
+    futures = [pool.submit(contextvars.copy_context().run, fn, item) for item in items]
+    return [future.result() for future in futures]
 
 
 @contextmanager

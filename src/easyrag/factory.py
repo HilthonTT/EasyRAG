@@ -16,9 +16,16 @@ from easyrag.config import (
     VectorStoreConfig,
 )
 from easyrag.embeddings import BaseEmbeddings, HashingEmbeddings
-from easyrag.enrichers import BaseEnricher, ContextualEnricher, EntityEnricher
+from easyrag.enrichers import (
+    BaseEnricher,
+    ContextualEnricher,
+    EntityEnricher,
+    KeywordEnricher,
+    QuestionEnricher,
+)
 from easyrag.evaluation.judge import LLMJudge
 from easyrag.generators import BaseGenerator, EchoGenerator
+from easyrag.raptor import RaptorSummarizer
 from easyrag.rerankers import BaseReranker, RerankerChain
 from easyrag.retrievers import (
     BaseRetriever,
@@ -135,26 +142,39 @@ def build_retriever(
     vectorstore: VectorStoreConfig | None = None,
     index_dir: str = ".rag_index",
 ) -> BaseRetriever:
-    """`method`'s retriever; with `graph`, fused with a `GraphRetriever` by RRF."""
+    """`method`'s retriever; with `graph`, fused with a `GraphRetriever` (by `fusion`).
+
+    In hybrid search BM25 weighs `2 * keyword_weight` and vector search
+    `2 * (1 - keyword_weight)`, so the default 0.5 gives both, and the graph, a weight of 1.
+    """
     store_cfg = vectorstore or VectorStoreConfig()
     if cfg.graph_entities not in ("heuristic", "llm"):
         raise ValueError(f"Unknown retriever.graph_entities: {cfg.graph_entities!r}")
+
+    def dense() -> VectorRetriever:
+        store = build_vectorstore(store_cfg, index_dir)
+        return VectorRetriever(embeddings, store, min_score=cfg.min_score)
+
     leaves: list[BaseRetriever]
+    weights: list[float]
     if cfg.method == "vector":
-        leaves = [VectorRetriever(embeddings, build_vectorstore(store_cfg, index_dir))]
+        leaves, weights = [dense()], [1.0]
     elif cfg.method == "bm25":
-        leaves = [BM25Retriever()]
+        leaves, weights = [BM25Retriever()], [1.0]
     elif cfg.method == "hybrid":
-        dense = VectorRetriever(embeddings, build_vectorstore(store_cfg, index_dir))
-        leaves = [BM25Retriever(), dense]
+        leaves = [BM25Retriever(), dense()]
+        weights = [2 * cfg.keyword_weight, 2 * (1 - cfg.keyword_weight)]
     else:
         raise ValueError(f"Unknown retriever.method: {cfg.method!r}")
     if cfg.graph:
         leaves.append(GraphRetriever(hops=cfg.graph_hops))
+        weights.append(1.0)
     if len(leaves) == 1:
         leaves[0].top_k = cfg.top_k
         return leaves[0]
-    return HybridRetriever(leaves, top_k=cfg.top_k, rrf_k=cfg.rrf_k)
+    return HybridRetriever(
+        leaves, weights=weights, top_k=cfg.top_k, rrf_k=cfg.rrf_k, fusion=cfg.fusion
+    )
 
 
 def build_reranker(
@@ -211,10 +231,16 @@ def build_compressor(
 
 
 def build_enrichers(config: Config, generator: BaseGenerator) -> list[BaseEnricher]:
-    """Index-time LLM steps: contextual retrieval, and LLM entity extraction for the graph."""
+    """Index-time LLM steps: contextual retrieval, keywords and questions per chunk, and LLM
+    entity extraction for the graph. Context comes first: it is written from the chunk's own
+    text, before keywords and questions are added to it."""
     enrichers: list[BaseEnricher] = []
     if config.splitter.contextual:
         enrichers.append(ContextualEnricher(generator))
+    if config.splitter.keywords:
+        enrichers.append(KeywordEnricher(generator, config.splitter.keywords))
+    if config.splitter.questions:
+        enrichers.append(QuestionEnricher(generator, config.splitter.questions))
     if config.retriever.graph and config.retriever.graph_entities == "llm":
         enrichers.append(EntityEnricher(generator))
     return enrichers
@@ -228,6 +254,9 @@ def check_llm_features(config: Config) -> None:
         return
     features = {
         "splitter.contextual: true": config.splitter.contextual,
+        "splitter.keywords": config.splitter.keywords > 0,
+        "splitter.questions": config.splitter.questions > 0,
+        "splitter.raptor: true": config.splitter.raptor,
         "retriever.graph_entities: llm": (
             config.retriever.graph and config.retriever.graph_entities == "llm"
         ),
@@ -306,7 +335,22 @@ def build_components(config: Config) -> dict[str, Any]:
         "fetch_k": config.reranker.fetch_k,
         "enrichers": build_enrichers(config, generator),
         "compressor": build_compressor(config.compressor, embeddings, generator),
+        "summarizer": build_summarizer(config, embeddings, generator),
     }
+
+
+def build_summarizer(
+    config: Config, embeddings: BaseEmbeddings, generator: BaseGenerator
+) -> RaptorSummarizer | None:
+    """The RAPTOR summarizer when `splitter.raptor` is on."""
+    if not config.splitter.raptor:
+        return None
+    return RaptorSummarizer(
+        generator,
+        embeddings,
+        cluster_size=config.splitter.raptor_cluster_size,
+        max_levels=config.splitter.raptor_levels,
+    )
 
 
 def build_pipeline(config: Config | None = None) -> Any:

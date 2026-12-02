@@ -4,6 +4,7 @@ from typing import Any
 
 from easyrag.schema import Chunk, Document
 from easyrag.splitters.base import BaseSplitter
+from easyrag.splitters.recursive import RecursiveCharacterSplitter
 
 # Metadata keys a child chunk carries; `ParentDocumentRetriever` reads them.
 PARENT_ID = "parent_id"
@@ -50,9 +51,7 @@ class ParentChildSplitter(BaseSplitter):
                 # Split the parent's text as if it were the document, keeping its metadata
                 # (language, so code still splits at definitions; and the section).
                 child_doc = Document(content=body, metadata=parent.metadata, id=doc.id)
-                for piece, extra in self.child.split_document(child_doc):
-                    if prefix and not piece.startswith(prefix):
-                        piece = prefix + piece
+                for piece, extra in self._with_prefix(self.child.split_document(child_doc), prefix):
                     metadata = {
                         **parent.metadata,
                         **extra,
@@ -64,3 +63,26 @@ class ParentChildSplitter(BaseSplitter):
                     chunks.append(Chunk(content=piece, document_id=doc.id, metadata=metadata))
                     index += 1
         return chunks
+
+    def _with_prefix(
+        self, pieces: list[tuple[str, dict[str, Any]]], prefix: str
+    ) -> list[tuple[str, dict[str, Any]]]:
+        """Put the parent's heading line in front of each child piece, re-splitting a piece
+        that would then exceed `child.chunk_size` (the child splitter never saw the heading)."""
+        if not prefix:
+            return pieces
+        size, length = self.child.chunk_size, self.child.length
+        # Leave room for the heading, but never squeeze the text below a quarter (as Markdown).
+        room = max(size - length(prefix), size // 4, 1)
+        resplitter = RecursiveCharacterSplitter(
+            room, min(self.child.chunk_overlap, room - 1), length_function=length
+        )
+        result = []
+        for piece, extra in pieces:
+            if piece.startswith(prefix):
+                result.append((piece, extra))
+            elif length(prefix + piece) <= size:
+                result.append((prefix + piece, extra))
+            else:
+                result.extend((prefix + part, extra) for part in resplitter.split_text(piece))
+        return result

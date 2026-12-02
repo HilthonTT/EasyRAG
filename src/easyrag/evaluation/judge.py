@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from typing import Any
 
 from easyrag.evaluation.citations import extract_claims
 from easyrag.generators.base import BaseGenerator
@@ -39,13 +40,12 @@ class LLMJudge:
 
     def _score(self, prompt: str) -> tuple[float, str]:
         raw = self.generator.generate(prompt, system="You are a strict grader.")
-        match = re.search(r"\{.*\}", raw, re.DOTALL)
-        if not match:
-            return 0.0, f"unparseable judge reply: {raw[:200]}"
+        data = _first_scored_object(raw)
         try:
-            data = json.loads(match.group())
+            if data is None:
+                raise ValueError
             return min(max(float(data["score"]), 0.0), 1.0), str(data.get("reason", ""))
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, TypeError):
             return 0.0, f"unparseable judge reply: {raw[:200]}"
 
     def correctness(self, question: str, answer: str, references: list[str]) -> tuple[float, str]:
@@ -86,3 +86,22 @@ class LLMJudge:
         support = 1 - len(unsupported) / len(claims)
         reason = "unsupported: " + " | ".join(unsupported) if unsupported else "all supported"
         return support, reason
+
+
+_DECODER = json.JSONDecoder()
+
+
+def _first_scored_object(raw: str) -> dict[str, Any] | None:
+    """The first JSON object in `raw` that has a "score" key.
+
+    Decodes from each `{` in turn, so prose or more braces after the JSON ("... uses {x}") do
+    not spoil it, as a greedy `{.*}` match would.
+    """
+    for match in re.finditer(r"\{", raw):
+        try:
+            value, _ = _DECODER.raw_decode(raw, match.start())
+        except ValueError:
+            continue
+        if isinstance(value, dict) and "score" in value:
+            return value
+    return None

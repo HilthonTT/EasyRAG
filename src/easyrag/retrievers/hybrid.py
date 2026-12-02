@@ -35,8 +35,44 @@ def reciprocal_rank_fusion(
     return [RetrievedChunk(chunks[cid], score) for cid, score in ranked]
 
 
+def weighted_score_fusion(
+    result_lists: Sequence[list[RetrievedChunk]],
+    weights: Sequence[float] | None = None,
+) -> list[RetrievedChunk]:
+    """Merge ranked lists by their scores, as RAGFlow does: each list's scores are min-max
+    scaled to [0, 1] (BM25 scores are unbounded, cosines are not), and a chunk's score is the
+    weighted sum of its scaled scores, missing from a list counting as 0. Best first.
+
+    Unlike RRF it keeps how much better the top hit is than the next, so a near-exact keyword
+    match can outweigh several middling vector hits.
+    """
+    weights = weights if weights is not None else [1.0] * len(result_lists)
+    if len(weights) != len(result_lists):
+        raise ValueError("weights must be one entry per result list")
+    total = sum(weights) or 1.0
+    scores: defaultdict[str, float] = defaultdict(float)
+    chunks: dict[str, Chunk] = {}
+    for results, weight in zip(result_lists, weights, strict=True):
+        if not results:
+            continue
+        best: dict[str, float] = {}
+        for result in results:  # a duplicate in one list counts once, with its best score
+            best[result.chunk.id] = max(best.get(result.chunk.id, result.score), result.score)
+            chunks[result.chunk.id] = result.chunk
+        low, high = min(best.values()), max(best.values())
+        for chunk_id, score in best.items():
+            scaled = (score - low) / (high - low) if high > low else 1.0
+            scores[chunk_id] += weight / total * scaled
+    ranked = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
+    return [RetrievedChunk(chunks[cid], score) for cid, score in ranked]
+
+
+FUSION_METHODS = ("rrf", "weighted")
+
+
 class HybridRetriever(BaseRetriever):
-    """Combine e.g. BM25 (exact terms) with vector search (meaning) by reciprocal rank fusion."""
+    """Combine e.g. BM25 (exact terms) with vector search (meaning): by reciprocal rank fusion
+    (`fusion="rrf"`, ranks only), or by `weighted_score_fusion` (`fusion="weighted"`)."""
 
     def __init__(
         self,
@@ -45,16 +81,20 @@ class HybridRetriever(BaseRetriever):
         top_k: int = 4,
         rrf_k: int = 60,
         fetch_k: int | None = None,
+        fusion: str = "rrf",
     ) -> None:
         super().__init__(top_k)
 
         if weights is not None and len(weights) != len(retrievers):
             raise ValueError("weights must be one entry per retriever")
+        if fusion not in FUSION_METHODS:
+            raise ValueError(f"fusion must be one of {', '.join(FUSION_METHODS)}, got {fusion!r}")
 
         self.retrievers = retrievers
         self.weights = weights or [1.0] * len(retrievers)
         self.rrf_k = rrf_k
         self.fetch_k = fetch_k
+        self.fusion = fusion
 
     def leaves(self) -> list[BaseRetriever]:
         return [leaf for retriever in self.retrievers for leaf in retriever.leaves()]
@@ -76,4 +116,6 @@ class HybridRetriever(BaseRetriever):
         result_lists = [
             retriever.retrieve(query, fetch_k, filter=predicate) for retriever in self.retrievers
         ]
+        if self.fusion == "weighted":
+            return weighted_score_fusion(result_lists, self.weights)[:top_k]
         return reciprocal_rank_fusion(result_lists, self.weights, self.rrf_k)[:top_k]

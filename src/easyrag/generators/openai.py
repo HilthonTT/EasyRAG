@@ -30,13 +30,21 @@ class OpenAIGenerator(BaseGenerator):
     def name(self) -> str:
         return f"openai:{self.base_url}:{self.model}:max_tokens={self.max_tokens}"
 
-    def _messages(self, prompt: str, system: str | None) -> list[dict[str, Any]]:
-        messages = [{"role": "system", "content": system}] if system else []
+    def _messages(self, prompt: str, system: str | None) -> list[Any]:
+        # list[Any] satisfies the SDK's TypedDict message params without importing them,
+        # so this still type-checks when the openai extra isn't installed
+        messages: list[Any] = [{"role": "system", "content": system}] if system else []
         return [*messages, {"role": "user", "content": prompt}]
+
+    def _limit(self) -> dict[str, Any]:
+        # OpenAI's reasoning models (o-series, gpt-5) reject the old max_tokens; it accepts
+        # max_completion_tokens for every model. Compatible servers often know only max_tokens.
+        key = "max_tokens" if self.base_url else "max_completion_tokens"
+        return {key: self.max_tokens}
 
     def generate(self, prompt: str, system: str | None = None) -> str:
         response = self.client.chat.completions.create(
-            model=self.model, max_tokens=self.max_tokens, messages=self._messages(prompt, system)
+            model=self.model, messages=self._messages(prompt, system), **self._limit()
         )
         self._record_usage(response.usage)
         return response.choices[0].message.content or ""
@@ -44,8 +52,8 @@ class OpenAIGenerator(BaseGenerator):
     def stream(self, prompt: str, system: str | None = None) -> Iterator[str]:
         stream = self.client.chat.completions.create(
             model=self.model,
-            max_tokens=self.max_tokens,
             messages=self._messages(prompt, system),
+            **self._limit(),
             stream=True,
             stream_options={"include_usage": True},
         )

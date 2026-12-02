@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+import os
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from easyrag.loaders.base import BaseLoader
@@ -64,7 +65,7 @@ class DirectoryLoader(BaseLoader):
             raise FileNotFoundError(f"No such file or directory: {self.path}")
         documents: list[Document] = []
 
-        for file in sorted(self.path.glob(self.glob)):
+        for file in sorted(self._candidates()):
             if (
                 file.is_file()
                 and file.suffix.lower() in LOADERS_BY_SUFFIX
@@ -80,6 +81,18 @@ class DirectoryLoader(BaseLoader):
                     self.errors.append((file, e))
 
         return documents
+
+    def _candidates(self) -> Iterator[Path]:
+        """Files the glob matches. For the default "**/*", walk the tree without descending
+        into skipped folders at all: globbing would stat every file under node_modules or .git
+        only for `_skipped` to throw them away."""
+        if self.glob != "**/*":
+            yield from self.path.glob(self.glob)
+            return
+        for root, dirs, files in os.walk(self.path):
+            dirs[:] = [d for d in dirs if not (d.startswith(".") or d in SKIPPED_DIRS)]
+            for name in files:
+                yield Path(root) / name
 
 
 def _skipped(relative: Path) -> bool:

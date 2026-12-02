@@ -115,17 +115,33 @@ class AgentPipeline(BasePipeline):
         if match is None:
             return None
         kind = match.group(1).lower()
-        argument = text[match.end() :].strip()
+        argument = text[match.end() :]
         if kind == "search":
-            argument = argument.split("\n", 1)[0].strip()
-        if argument.endswith("]"):
-            argument = argument[:-1]
-        return kind, argument.strip()
+            argument = argument.strip().split("\n", 1)[0].strip()
+            return kind, argument.removesuffix("]").strip()
+        return kind, _bracketed(argument).strip()
 
     @staticmethod
     def _parse_thought(text: str) -> str:
         match = _THOUGHT.search(text)
         return match.group(1).strip() if match else ""
+
+
+def _bracketed(text: str) -> str:
+    """`text` up to the `]` closing the already open `[`: "Paris [1]]\nThought: done" gives
+    "Paris [1]". Unbalanced, it ends at the next Thought/Action/Observation line."""
+    depth = 1
+    for i, char in enumerate(text):
+        if char == "[":
+            depth += 1
+        elif char == "]":
+            depth -= 1
+            if depth == 0:
+                return text[:i]
+    text = re.split(r"\n\s*(?:Thought|Action|Observation)\s*:", text, maxsplit=1)[0].strip()
+    if text.endswith("]") and text.count("]") > text.count("["):  # the finish's own bracket
+        text = text[:-1]
+    return text
 
 
 def _cut_observation(text: str) -> str:

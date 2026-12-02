@@ -15,7 +15,7 @@ from easyrag.evaluation.metrics import (
     reciprocal_rank,
     token_f1,
 )
-from easyrag.generators.base import Usage, track_usage
+from easyrag.generators.base import Usage, map_in_context, track_usage
 from easyrag.pipelines.base import BasePipeline
 from easyrag.prompts import format_context
 
@@ -157,7 +157,7 @@ def evaluate(
     if workers == 1 or len(examples) < 2:
         return EvalReport([score(e) for e in examples])
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        return EvalReport(list(pool.map(score, examples)))
+        return EvalReport(map_in_context(pool, score, examples))
 
 
 def _evaluate_one(

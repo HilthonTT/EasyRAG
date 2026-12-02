@@ -12,8 +12,9 @@ from easyrag.compressors import BaseCompressor
 from easyrag.config import Config
 from easyrag.enrichers import BaseEnricher
 from easyrag.filters import MetadataFilter
-from easyrag.generators.base import BaseGenerator
+from easyrag.generators.base import BaseGenerator, map_in_context
 from easyrag.prompts import DEFAULT_RAG_PROMPT, SYSTEM_PROMPT
+from easyrag.raptor import RaptorSummarizer, is_summary
 from easyrag.rerankers.base import BaseReranker
 from easyrag.retrievers.base import BaseRetriever
 from easyrag.retrievers.vector import VectorRetriever
@@ -52,6 +53,7 @@ class BasePipeline(ABC):
         filter: MetadataFilter | None = None,
         enrichers: list[BaseEnricher] | None = None,
         compressor: BaseCompressor | None = None,
+        summarizer: RaptorSummarizer | None = None,
     ) -> None:
         self.retriever = retriever
         self.generator = generator
@@ -69,6 +71,8 @@ class BasePipeline(ABC):
         self.enrichers = list(enrichers or [])
         # Trims retrieved passages before generation; see `easyrag.compressors`.
         self.compressor = compressor
+        # Builds RAPTOR summary chunks per source while indexing; see `easyrag.raptor`.
+        self.summarizer = summarizer
         self.chunks: list[Chunk] = []
 
     @classmethod
@@ -100,7 +104,7 @@ class BasePipeline(ABC):
         if workers == 1 or len(questions) < 2:
             return [self.run(q) for q in questions]
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            return list(pool.map(self.run, questions))
+            return map_in_context(pool, self.run, questions)
 
     def stream(self, question: str) -> tuple[list[RetrievedChunk], Iterator[str]]:
         """Return the contexts and an iterator over the answer text."""
@@ -125,11 +129,15 @@ class BasePipeline(ABC):
         new_chunks = self.splitter.split_documents(documents)
         new_ids = {c.id for c in new_chunks}
         sources = {_source_key(str(d.metadata.get("source", ""))) for d in documents} - {""}
+        # RAPTOR summaries are never in `new_ids`; they are rebuilt below if their source changed
         stale = {
-            c.id for c in self.chunks if _source_key(c.source) in sources and c.id not in new_ids
+            c.id
+            for c in self.chunks
+            if _source_key(c.source) in sources and c.id not in new_ids and not is_summary(c)
         }
-        removed = self._remove_ids(stale)
-        return self._add_chunks(new_chunks, documents), removed
+        changed = {_group_key(c) for c in self.chunks if c.id in stale}
+        removed = self._remove_ids(stale, resummarize=False)
+        return self._add_chunks(new_chunks, documents, changed), removed
 
     def remove(self, sources: Iterable[str]) -> int:
         """Remove every chunk from these source files. Returns the number of chunks removed."""
@@ -141,19 +149,26 @@ class BasePipeline(ABC):
 
         Chunks without a source, e.g. documents indexed from strings, are kept.
         """
+        sources = {c.source for c in self.chunks if c.source}  # check each file once, not per chunk
         missing = {
-            c.source
-            for c in self.chunks
-            if c.source
-            and (root is None or _is_under(c.source, root))
-            and not Path(c.source).exists()
+            source
+            for source in sources
+            if (root is None or _is_under(source, root)) and not Path(source).exists()
         }
         return self.remove(missing)
 
-    def _add_chunks(self, candidates: list[Chunk], documents: list[Document] | None = None) -> int:
+    def _add_chunks(
+        self,
+        candidates: list[Chunk],
+        documents: list[Document] | None = None,
+        changed_groups: set[str] | None = None,
+    ) -> int:
         """Index the chunks not indexed yet. Chunk ids come from content, so this de-duplicates.
 
         Only these new chunks go through the enrichers, so unchanged files cost no LLM calls.
+        With a summarizer, the RAPTOR summaries of every source that gained chunks (or is in
+        `changed_groups`, having lost some) are rebuilt. Returns the number of chunks added,
+        not counting summaries.
         """
         seen = {c.id for c in self.chunks}
         chunks = []
@@ -167,15 +182,38 @@ class BasePipeline(ABC):
                 chunks = enricher.enrich(chunks, by_id)
         self.retriever.add_chunks(chunks)
         self.chunks.extend(chunks)
+        self._resummarize({_group_key(c) for c in chunks} | (changed_groups or set()))
         return len(chunks)
 
-    def _remove_ids(self, ids: set[str]) -> int:
+    def _remove_ids(self, ids: set[str], resummarize: bool = True) -> int:
+        """Remove these chunks; returns how many, not counting RAPTOR summaries. Summaries of the
+        sources that lost chunks are rebuilt, unless the caller will do it (`update`)."""
         if not ids:
             return 0
+        removed = [c for c in self.chunks if c.id in ids]
         self.retriever.remove_chunks(ids)
-        before = len(self.chunks)
         self.chunks = [c for c in self.chunks if c.id not in ids]
-        return before - len(self.chunks)
+        if resummarize:
+            self._resummarize({_group_key(c) for c in removed if not is_summary(c)})
+        return sum(1 for c in removed if not is_summary(c))
+
+    def _resummarize(self, groups: set[str]) -> None:
+        """Replace the RAPTOR summaries of these sources with ones built from their current
+        chunks (none, if a source has no chunks left)."""
+        if self.summarizer is None or not groups:
+            return
+        old = {c.id for c in self.chunks if is_summary(c) and _group_key(c) in groups}
+        if old:
+            self.retriever.remove_chunks(old)
+            self.chunks = [c for c in self.chunks if c.id not in old]
+        leaves: dict[str, list[Chunk]] = {}
+        for chunk in self.chunks:
+            if not is_summary(chunk) and _group_key(chunk) in groups:
+                leaves.setdefault(_group_key(chunk), []).append(chunk)
+        summaries = [s for key in sorted(leaves) for s in self.summarizer.build(leaves[key])]
+        if summaries:
+            self.retriever.add_chunks(summaries)
+            self.chunks.extend(summaries)
 
     def retrieve(self, query: str, question: str | None = None) -> list[RetrievedChunk]:
         """Search with `query`; rerank against `question` (default `query`).
@@ -316,6 +354,11 @@ def merge_contexts(
         if r.chunk.id not in best or r.score > best[r.chunk.id].score:
             best[r.chunk.id] = r
     return sorted(best.values(), key=lambda r: -r.score)
+
+
+def _group_key(chunk: Chunk) -> str:
+    """What RAPTOR summarizes together: a source file, else the one document."""
+    return _source_key(chunk.source) or f"document:{chunk.document_id}"
 
 
 def _source_key(source: str) -> str:

@@ -46,14 +46,24 @@ whole file, because chunk ids derive from the document id, which derives from it
 - **Enrichers** run once, on chunks new to the index, before they are embedded, and their output
   is saved with the index: loading an index or `index --update` on unchanged files calls no LLM.
   An enriched chunk keeps the id of the chunk it came from, so updates still recognise it.
-  `splitter.contextual` adds `ContextualEnricher`; `retriever.graph_entities: llm` adds
-  `EntityEnricher`.
+  `splitter.contextual` adds `ContextualEnricher`, `splitter.keywords` / `splitter.questions`
+  add `KeywordEnricher` / `QuestionEnricher` (in that order, after the context), and
+  `retriever.graph_entities: llm` adds `EntityEnricher`.
+- **RAPTOR** (`splitter.raptor`, `easyrag/raptor.py`): unlike enrichers, it adds chunks.
+  `BasePipeline._resummarize` rebuilds a source's summary chunks whenever that source gains or
+  loses chunks (`index`, `update`, `remove`), from all of its current chunks; summaries carry
+  `metadata["raptor_level"]` and `["raptor_children"]` and the source's `source`, so `remove`
+  drops them with the file, and `update` never counts them as stale. Clustering is seeded
+  k-means, so unchanged chunks give the same prompts and `cache.llm` replays them.
 - **Parent-child** (`splitter.parent_chunk_size`): children carry their parent's id and text in
   their metadata, so `chunks.jsonl` needs nothing extra; `ParentDocumentRetriever` wraps the
   configured retriever and swaps children for parents, so every pipeline, filter and fusion step
   works on parents.
 - **Graph** (`retriever.graph`): `GraphRetriever` is one more leaf in the hybrid fusion. It
   rebuilds from chunk text and metadata on load, like BM25.
+- **Fusion** (`retriever.fusion`): `HybridRetriever` merges its leaves by RRF or by
+  `weighted_score_fusion`; BM25 weighs `2 * keyword_weight`, vector search
+  `2 * (1 - keyword_weight)` and the graph 1, so the defaults reproduce plain RRF.
 - **Reranking**: `reranker.provider` is one stage; `reranker.diversity > 0` appends MMR, chained
   by `RerankerChain`. **Compression** runs last, after reranking, in `BasePipeline.retrieve` (and
   in multi-query's fused retrieval).

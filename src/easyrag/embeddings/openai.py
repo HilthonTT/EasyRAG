@@ -23,7 +23,7 @@ class OpenAIEmbeddings(BaseEmbeddings):
 
         self.client = openai.OpenAI(base_url=base_url or None, max_retries=max_retries)
         self.model = model
-        self.batch_size = batch_size
+        self.batch_size = max(1, batch_size)
         self.base_url = (base_url or "").rstrip("/")
 
     @property
@@ -39,5 +39,9 @@ class OpenAIEmbeddings(BaseEmbeddings):
         for start in range(0, len(texts), self.batch_size):
             batch = [t.replace("\n", " ") or " " for t in texts[start : start + self.batch_size]]
             response = self.client.embeddings.create(model=self.model, input=batch)
-            vectors.extend(item.embedding for item in response.data)
+            # Compatible servers may not keep input order; `index` says which text it is.
+            data = sorted(response.data, key=lambda item: item.index)
+            if len(data) != len(batch):
+                raise RuntimeError(f"Expected {len(batch)} embeddings, got {len(data)}")
+            vectors.extend(item.embedding for item in data)
         return vectors

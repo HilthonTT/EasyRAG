@@ -83,7 +83,8 @@ def draft_examples(
                 continue
             question, answer = parsed
             norm_answer = normalize_answer(answer)
-            if not norm_answer or norm_answer not in normalize_answer(chunk.content):
+            # whole words only: answer "1" must not match inside "2019"
+            if not norm_answer or f" {norm_answer} " not in f" {normalize_answer(chunk.content)} ":
                 continue
             if normalize_answer(question) in seen:
                 continue
