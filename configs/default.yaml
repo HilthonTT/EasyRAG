@@ -12,6 +12,9 @@ splitter:
   contextual: false # an LLM writes a line of context in front of each chunk while indexing
   keywords: 0 # > 0: an LLM adds this many search keywords (synonyms too) to each chunk
   questions: 0 # > 0: an LLM adds this many questions each chunk answers
+  raptor: false # also index a tree of LLM summaries of each source's chunks (RAPTOR)
+  raptor_cluster_size: 8 # raptor: chunks (or summaries) summarized together
+  raptor_levels: 3 # raptor: summary levels at most (summaries of summaries, ...)
 
 embedding:
   provider: hash # hash | sentence_transformer | openai | ollama

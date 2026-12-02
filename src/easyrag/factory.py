@@ -25,6 +25,7 @@ from easyrag.enrichers import (
 )
 from easyrag.evaluation.judge import LLMJudge
 from easyrag.generators import BaseGenerator, EchoGenerator
+from easyrag.raptor import RaptorSummarizer
 from easyrag.rerankers import BaseReranker, RerankerChain
 from easyrag.retrievers import (
     BaseRetriever,
@@ -255,6 +256,7 @@ def check_llm_features(config: Config) -> None:
         "splitter.contextual: true": config.splitter.contextual,
         "splitter.keywords": config.splitter.keywords > 0,
         "splitter.questions": config.splitter.questions > 0,
+        "splitter.raptor: true": config.splitter.raptor,
         "retriever.graph_entities: llm": (
             config.retriever.graph and config.retriever.graph_entities == "llm"
         ),
@@ -333,7 +335,22 @@ def build_components(config: Config) -> dict[str, Any]:
         "fetch_k": config.reranker.fetch_k,
         "enrichers": build_enrichers(config, generator),
         "compressor": build_compressor(config.compressor, embeddings, generator),
+        "summarizer": build_summarizer(config, embeddings, generator),
     }
+
+
+def build_summarizer(
+    config: Config, embeddings: BaseEmbeddings, generator: BaseGenerator
+) -> RaptorSummarizer | None:
+    """The RAPTOR summarizer when `splitter.raptor` is on."""
+    if not config.splitter.raptor:
+        return None
+    return RaptorSummarizer(
+        generator,
+        embeddings,
+        cluster_size=config.splitter.raptor_cluster_size,
+        max_levels=config.splitter.raptor_levels,
+    )
 
 
 def build_pipeline(config: Config | None = None) -> Any:

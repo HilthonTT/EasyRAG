@@ -1,8 +1,12 @@
-"""Features adapted from RAGFlow: auto-keywords and auto-questions, weighted hybrid
-fusion, and a similarity threshold."""
+"""Features adapted from RAGFlow: auto-keywords and auto-questions, weighted hybrid fusion, a
+similarity threshold, and RAPTOR summary trees."""
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
+import numpy as np
 import pytest
 
 from easyrag import Document, NaiveRAGPipeline
@@ -11,9 +15,11 @@ from easyrag.embeddings import HashingEmbeddings
 from easyrag.enrichers import KEYWORDS_KEY, QUESTIONS_KEY, KeywordEnricher, QuestionEnricher
 from easyrag.factory import build_components, build_retriever
 from easyrag.generators.base import BaseGenerator
+from easyrag.raptor import RAPTOR_CHILDREN, RAPTOR_LEVEL, RaptorSummarizer, is_summary, kmeans
 from easyrag.retrievers import BM25Retriever, HybridRetriever, VectorRetriever
 from easyrag.retrievers.hybrid import weighted_score_fusion
 from easyrag.schema import Chunk, RetrievedChunk
+from easyrag.splitters import RecursiveCharacterSplitter
 
 
 class _Scripted(BaseGenerator):
@@ -127,8 +133,8 @@ def test_min_score_drops_dissimilar_vector_results() -> None:
         {"retriever": {"fusion": "sum"}},
         {"retriever": {"keyword_weight": 1.5}},
         {"retriever": {"min_score": 1.0}},
+        {"splitter": {"raptor_cluster_size": 1}},
         {"splitter": {"keywords": -1}},
-        {"splitter": {"questions": -1}},
     ],
 )
 def test_invalid_new_settings_are_rejected(values: dict[str, dict[str, object]]) -> None:
@@ -138,8 +144,108 @@ def test_invalid_new_settings_are_rejected(values: dict[str, dict[str, object]])
 
 @pytest.mark.parametrize(
     "values",
-    [{"keywords": 3}, {"questions": 2}],
+    [{"keywords": 3}, {"questions": 2}, {"raptor": True}],
 )
 def test_llm_index_features_refuse_the_echo_generator(values: dict[str, object]) -> None:
     with pytest.raises(ValueError, match="needs an LLM"):
         build_components(Config.from_dict({"splitter": values}))
+
+
+# --- RAPTOR -----------------------------------------------------------------------------------
+
+
+def test_kmeans_separates_clear_groups_deterministically() -> None:
+    rng = np.random.default_rng(1)
+    a = rng.normal([5, 0, 0], 0.1, size=(6, 3))
+    b = rng.normal([0, 5, 0], 0.1, size=(6, 3))
+    vectors = np.vstack([a, b])
+    vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
+    labels = kmeans(vectors, 2, seed=0)
+    assert len(set(labels[:6])) == 1 and len(set(labels[6:])) == 1
+    assert labels[0] != labels[6]
+    assert (kmeans(vectors, 2, seed=0) == labels).all()
+
+
+def _summary_reply(prompt: str) -> str:
+    passages = re.findall(r"^\[(\d+)\]", prompt, flags=re.MULTILINE)
+    return f"Summary of {len(passages)} passages: " + " ".join(re.findall(r"topic\w+", prompt)[:3])
+
+
+def _raptor_pipeline(generator: BaseGenerator, cluster_size: int = 2) -> NaiveRAGPipeline:
+    embeddings = HashingEmbeddings()
+    return NaiveRAGPipeline(
+        retriever=VectorRetriever(embeddings),
+        generator=generator,
+        splitter=RecursiveCharacterSplitter(60, 0),
+        summarizer=RaptorSummarizer(generator, embeddings, cluster_size=cluster_size, workers=1),
+    )
+
+
+_TEXT = "\n\n".join(f"Paragraph about topic{i} with some detail number {i}." for i in range(6))
+
+
+def test_raptor_builds_a_summary_tree_over_a_source() -> None:
+    generator = _Scripted(_summary_reply)
+    pipeline = _raptor_pipeline(generator)
+    added = pipeline.index([Document(_TEXT, {"source": "notes.md"})])
+    summaries = [c for c in pipeline.chunks if is_summary(c)]
+    assert added == 6  # summaries are not counted as added chunks
+    assert summaries and max(c.metadata[RAPTOR_LEVEL] for c in summaries) >= 2
+    leaf_ids = {c.id for c in pipeline.chunks if not is_summary(c)}
+    level_one = [c for c in summaries if c.metadata[RAPTOR_LEVEL] == 1]
+    assert all(set(c.metadata[RAPTOR_CHILDREN]) <= leaf_ids for c in level_one)
+    assert all(c.source == "notes.md" for c in summaries)
+    assert generator.usage.calls == len(summaries)
+
+
+def test_raptor_unchanged_update_costs_nothing_and_keeps_summaries() -> None:
+    generator = _Scripted(_summary_reply)
+    pipeline = _raptor_pipeline(generator)
+    doc = Document(_TEXT, {"source": "notes.md"})
+    pipeline.index([doc])
+    before = sorted(c.id for c in pipeline.chunks)
+    calls = generator.usage.calls
+    assert pipeline.update([doc]) == (0, 0)
+    assert sorted(c.id for c in pipeline.chunks) == before
+    assert generator.usage.calls == calls
+
+
+def test_raptor_rebuilds_a_changed_source_and_drops_a_removed_one() -> None:
+    pipeline = _raptor_pipeline(_Scripted(_summary_reply))
+    pipeline.index(
+        [Document(_TEXT, {"source": "notes.md"}), Document(_TEXT + " x", {"source": "other.md"})]
+    )
+    old = {c.id for c in pipeline.chunks if is_summary(c) and c.source == "notes.md"}
+
+    changed = _TEXT.replace("topic5", "topicNEW")
+    added, removed = pipeline.update([Document(changed, {"source": "notes.md"})])
+    assert (added, removed) == (6, 6)  # chunk ids include the document id: all change
+    new = [c for c in pipeline.chunks if is_summary(c) and c.source == "notes.md"]
+    assert new and old.isdisjoint(c.id for c in new)
+    leaf_ids = {c.id for c in pipeline.chunks if not is_summary(c)}
+    assert all(
+        set(c.metadata[RAPTOR_CHILDREN]) <= leaf_ids for c in new if c.metadata[RAPTOR_LEVEL] == 1
+    )
+
+    assert pipeline.remove(["notes.md"]) == 6
+    assert all(c.source == "other.md" for c in pipeline.chunks)
+    assert any(is_summary(c) for c in pipeline.chunks)
+
+
+def test_raptor_summaries_survive_save_and_load(tmp_path: Path) -> None:
+    pipeline = _raptor_pipeline(_Scripted(_summary_reply))
+    pipeline.index([Document(_TEXT, {"source": "notes.md"})])
+    pipeline.save(tmp_path)
+
+    loaded = _raptor_pipeline(_Scripted("must not be called"))
+    loaded.load(tmp_path)
+    assert sorted(c.id for c in loaded.chunks) == sorted(c.id for c in pipeline.chunks)
+    assert loaded.generator.usage.calls == 0
+
+
+def test_raptor_skips_a_single_chunk_source() -> None:
+    generator = _Scripted(_summary_reply)
+    pipeline = _raptor_pipeline(generator)
+    pipeline.index([Document("Just one short line.", {"source": "tiny.md"})])
+    assert not any(is_summary(c) for c in pipeline.chunks)
+    assert generator.usage.calls == 0

@@ -25,6 +25,9 @@ class SplitterConfig:
     contextual: bool = False  # an LLM writes context in front of each chunk while indexing
     keywords: int = 0  # > 0: an LLM adds this many search keywords to each chunk while indexing
     questions: int = 0  # > 0: an LLM adds this many questions each chunk answers
+    raptor: bool = False  # also index a tree of LLM summaries of each source's chunks (RAPTOR)
+    raptor_cluster_size: int = 8  # raptor: chunks (or summaries) summarized together
+    raptor_levels: int = 3  # raptor: summary levels at most (summaries of summaries, ...)
 
 
 @dataclass
@@ -244,6 +247,8 @@ _MINIMUMS: dict[tuple[str, str], int] = {
     ("splitter", "parent_chunk_size"): 0,
     ("splitter", "keywords"): 0,
     ("splitter", "questions"): 0,
+    ("splitter", "raptor_cluster_size"): 2,
+    ("splitter", "raptor_levels"): 1,
     ("retriever", "graph_hops"): 0,
     ("reranker", "max_retries"): 0,
     ("embedding", "batch_size"): 1,
