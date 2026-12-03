@@ -126,9 +126,9 @@ class CachedEmbeddings(BaseEmbeddings):
             self.hits += 1
             return _unpack(cached)
         self.misses += 1
-        vector = self.embeddings.embed_query(text)
-        self.cache.set(key, _pack(vector))
-        return vector
+        packed = _pack(self.embeddings.embed_query(text))
+        self.cache.set(key, packed)
+        return _unpack(packed)  # rounded like a cache hit, so later runs score identically
 
 
 class CachedGenerator(BaseGenerator):

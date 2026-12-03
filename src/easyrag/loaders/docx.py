@@ -76,11 +76,24 @@ def _table(table: ET.Element) -> str:
     """One line per row, cells joined by " | ". Only direct children are read: `iter()` would
     also find the rows and cells of a nested table and repeat its text."""
     rows = []
-    for row in table.findall(f"{_W}tr"):
-        cells = [_cell_text(cell).strip() for cell in row.findall(f"{_W}tc")]
+    for row in _children(table, "tr"):
+        cells = [_cell_text(cell).strip() for cell in _children(row, "tc")]
         if any(cells):
             rows.append(" | ".join(cells))
     return "\n".join(rows)
+
+
+def _children(parent: ET.Element, name: str) -> list[ET.Element]:
+    """Direct `w:<name>` children, including those wrapped in content controls (`w:sdt`)."""
+    found = []
+    for element in parent:
+        if element.tag == f"{_W}{name}":
+            found.append(element)
+        elif element.tag == f"{_W}sdt":
+            content = element.find(f"{_W}sdtContent")
+            if content is not None:
+                found.extend(_children(content, name))
+    return found
 
 
 def _cell_text(container: ET.Element) -> str:

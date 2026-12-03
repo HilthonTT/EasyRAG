@@ -200,12 +200,14 @@ class BasePipeline(ABC):
     def _resummarize(self, groups: set[str]) -> None:
         """Replace the RAPTOR summaries of these sources with ones built from their current
         chunks (none, if a source has no chunks left)."""
-        if self.summarizer is None or not groups:
+        if not groups:
             return
         old = {c.id for c in self.chunks if is_summary(c) and _group_key(c) in groups}
-        if old:
+        if old:  # also without a summarizer: an index built with raptor must not keep stale ones
             self.retriever.remove_chunks(old)
             self.chunks = [c for c in self.chunks if c.id not in old]
+        if self.summarizer is None:
+            return
         leaves: dict[str, list[Chunk]] = {}
         for chunk in self.chunks:
             if not is_summary(chunk) and _group_key(chunk) in groups:

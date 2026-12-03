@@ -13,7 +13,13 @@ import argparse
 
 from easyrag.config import Config
 from easyrag.evaluation.synthetic import draft_examples, write_examples
-from easyrag.factory import build_generator, build_splitter
+from easyrag.factory import (
+    build_embeddings,
+    build_generator,
+    build_splitter,
+    cached_embeddings,
+    cached_generator,
+)
 from easyrag.loaders.directory import DirectoryLoader
 
 
@@ -28,16 +34,24 @@ def main() -> None:
     parser.add_argument("--config", help="YAML config file (default: configs/default.yaml)")
     args = parser.parse_args()
 
-    config = Config.load(args.config)
-    gen_cfg = config.judge if config.judge.provider else config.generator
-    if gen_cfg.provider == "echo":
-        parser.error("set generator.provider (or judge.provider) to a real LLM, not echo")
-    generator = build_generator(gen_cfg)
-
-    documents = DirectoryLoader(args.docs, glob=args.glob).load()
+    try:
+        config = Config.load(args.config)
+        config.validate()
+        section = "judge" if config.judge.provider else "generator"
+        gen_cfg = config.judge if config.judge.provider else config.generator
+        if gen_cfg.provider == "echo":
+            parser.error("set generator.provider (or judge.provider) to a real LLM, not echo")
+        generator = cached_generator(build_generator(gen_cfg, section), config.cache)
+        embeddings = None
+        if config.splitter.method == "semantic":
+            embeddings = cached_embeddings(build_embeddings(config.embedding), config.cache)
+        splitter = build_splitter(config.splitter, embeddings)
+        documents = DirectoryLoader(args.docs, glob=args.glob).load()
+    except (ValueError, ImportError, OSError) as e:  # bad config, missing extra, no such path
+        parser.error(str(e))
     if not documents:
         parser.error(f"No supported documents found in {args.docs}")
-    chunks = build_splitter(config.splitter).split_documents(documents)
+    chunks = splitter.split_documents(documents)
 
     examples = draft_examples(chunks, generator, args.per_source, args.min_chars, args.seed)
     write_examples(examples, args.output)

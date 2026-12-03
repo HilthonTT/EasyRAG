@@ -85,7 +85,7 @@ class EvalReport:
 def load_examples(path: str | Path) -> list[EvalExample]:
     """Read a JSONL eval set. Raises ValueError naming the line of any malformed row."""
     examples = []
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8-sig") as f:
         for number, line in enumerate(f, start=1):
             if not line.strip():
                 continue

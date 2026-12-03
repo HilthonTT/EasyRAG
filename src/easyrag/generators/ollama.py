@@ -37,8 +37,10 @@ class OllamaGenerator(BaseGenerator):
         base_url: str = DEFAULT_BASE_URL,
         timeout: float = 300,
         max_retries: int = 2,
+        max_tokens: int | None = None,
     ):
         self.model = model
+        self.max_tokens = max_tokens
         self.base_url = check_base_url(base_url)
         self.timeout = timeout
         self.max_retries = max(0, max_retries)
@@ -54,6 +56,8 @@ class OllamaGenerator(BaseGenerator):
             "messages": [*messages, {"role": "user", "content": prompt}],
             "stream": stream,
         }
+        if self.max_tokens:
+            body["options"] = {"num_predict": self.max_tokens}
         request = urllib.request.Request(
             f"{self.base_url}/api/chat",
             data=json.dumps(body).encode("utf-8"),
@@ -62,7 +66,7 @@ class OllamaGenerator(BaseGenerator):
         return urllib.request.urlopen(request, timeout=self.timeout)
 
     def _with_retries(self, attempt: Callable[[], T]) -> T:
-        return with_retries(attempt, self.max_retries)
+        return ollama_with_retries(attempt, self.max_retries)
 
     def generate(self, prompt: str, system: str | None = None) -> str:
         def attempt() -> dict[str, Any]:
@@ -115,6 +119,21 @@ def with_retries(attempt: Callable[[], T], max_retries: int) -> T:
                 raise
             time.sleep(_backoff(retry, e))
     raise AssertionError("unreachable")  # the last attempt returns or raises
+
+
+def ollama_with_retries(attempt: Callable[[], T], max_retries: int) -> T:
+    """`with_retries`, but an HTTP error that carries Ollama's JSON `{"error": ...}` body (e.g.
+    "model not found, try pulling it first") is raised as a RuntimeError with that message."""
+    try:
+        return with_retries(attempt, max_retries)
+    except urllib.error.HTTPError as e:
+        try:
+            data = json.loads(e.read() or b"{}")
+        except (ValueError, OSError):
+            raise e from None
+        if not isinstance(data, dict) or not data.get("error"):
+            raise
+        raise RuntimeError(f"Ollama error (HTTP {e.code}): {data['error']}") from e
 
 
 def _backoff(retry: int, error: Exception) -> float:

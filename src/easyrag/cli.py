@@ -92,6 +92,8 @@ def _main(argv: list[str] | None) -> None:
             config.pipeline.index_dir = args.index_dir
         pipeline = build_pipeline(config)
         judge = build_judge(config) if getattr(args, "judge", False) else None
+        if judge is not None and (config.judge.provider or config.generator.provider) == "echo":
+            raise ValueError("--judge needs a real LLM: set judge.provider or generator.provider")
     except (ValueError, ImportError, OSError) as e:  # bad config value, missing extra, no file
         parser.error(str(e))
     index_dir = Path(args.index_dir or config.pipeline.index_dir)

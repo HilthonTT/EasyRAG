@@ -93,7 +93,10 @@ def build_embeddings(cfg: EmbeddingConfig) -> BaseEmbeddings:
         from easyrag.embeddings.openai import OpenAIEmbeddings
 
         return OpenAIEmbeddings(
-            cfg.model or OPENAI_MODEL, base_url=cfg.base_url or None, max_retries=cfg.max_retries
+            cfg.model or OPENAI_MODEL,
+            base_url=cfg.base_url or None,
+            max_retries=cfg.max_retries,
+            batch_size=cfg.batch_size,
         )
     if cfg.provider == "ollama":
         from easyrag.embeddings.ollama import DEFAULT_MODEL as OLLAMA_MODEL
@@ -292,7 +295,10 @@ def build_generator(cfg: GeneratorConfig, section: str = "generator") -> BaseGen
         from easyrag.generators.ollama import DEFAULT_MODEL as OLLAMA_MODEL
 
         return OllamaGenerator(
-            cfg.model or OLLAMA_MODEL, cfg.base_url or DEFAULT_BASE_URL, max_retries=cfg.max_retries
+            cfg.model or OLLAMA_MODEL,
+            cfg.base_url or DEFAULT_BASE_URL,
+            max_retries=cfg.max_retries,
+            max_tokens=cfg.max_tokens,
         )
     raise ValueError(f"Unknown {section}.provider: {cfg.provider!r}")
 

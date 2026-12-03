@@ -187,7 +187,7 @@ def parse_entities(reply: str, max_length: int = 80) -> list[str]:
     entities: list[str] = []
     seen: set[str] = set()
     for line in reply.splitlines():
-        name = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", line).strip().strip("\"'`").strip()
+        name = re.sub(r"^\s*(?:[-*•]|\d+[.)](?=\s))\s*", "", line).strip().strip("\"'`").strip()
         if not name or name.upper() == "NONE" or len(name) > max_length:
             continue
         if name.casefold() not in seen:

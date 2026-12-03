@@ -59,7 +59,7 @@ class AgentPipeline(BasePipeline):
             thought = self._parse_thought(output)
             trajectory += f"\n{output}"
             if kind == "finish":
-                answer = argument
+                answer = argument or None  # an empty finish[] answers from what was found
                 steps.append({"thought": thought, "action": "finish"})
                 break
             if len(steps) >= self.max_iterations or not argument:
@@ -117,8 +117,8 @@ class AgentPipeline(BasePipeline):
         kind = match.group(1).lower()
         argument = text[match.end() :]
         if kind == "search":
-            argument = argument.strip().split("\n", 1)[0].strip()
-            return kind, argument.removesuffix("]").strip()
+            # Up to the closing bracket: text after it on the same line is not the query.
+            return kind, _bracketed(argument).strip().split("\n", 1)[0].strip()
         return kind, _bracketed(argument).strip()
 
     @staticmethod

@@ -47,6 +47,8 @@ def compile_filter(filter: MetadataFilter | None) -> ChunkPredicate | None:
 def _matches(value: Any, want: Any) -> bool:
     if isinstance(want, list | tuple | set | frozenset):
         return any(_matches(value, w) for w in want)
+    if isinstance(value, list | tuple | set | frozenset):  # e.g. enricher keywords
+        return any(_matches(v, want) for v in value)
     if isinstance(value, bool) or isinstance(want, bool):
         # True == 1 in Python, but a flag should not match a page number; "true" from the CLI
         # should match True.
@@ -70,7 +72,7 @@ def parse_filter_args(items: list[str]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for item in items:
         key, sep, value = item.partition("=")
-        key = key.strip()
+        key, value = key.strip(), value.strip()
         if not sep or not key:
             raise ValueError(f"filter must look like KEY=VALUE, got {item!r}")
         if key in result:

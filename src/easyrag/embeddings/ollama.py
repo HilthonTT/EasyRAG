@@ -7,7 +7,11 @@ from typing import Any
 
 from easyrag.embeddings.base import BaseEmbeddings
 from easyrag.embeddings.sentence_transformer import default_prefixes
-from easyrag.generators.ollama import DEFAULT_BASE_URL, check_base_url, with_retries
+from easyrag.generators.ollama import (
+    DEFAULT_BASE_URL,
+    check_base_url,
+    ollama_with_retries,
+)
 
 DEFAULT_MODEL = "nomic-embed-text"
 
@@ -56,7 +60,7 @@ class OllamaEmbeddings(BaseEmbeddings):
         vectors: list[list[float]] = []
         for start in range(0, len(texts), self.batch_size):
             batch = [t or " " for t in texts[start : start + self.batch_size]]
-            data = with_retries(partial(self._request, batch), self.max_retries)
+            data = ollama_with_retries(partial(self._request, batch), self.max_retries)
             if "error" in data:
                 raise RuntimeError(f"Ollama error: {data['error']}")
             embeddings = data.get("embeddings")

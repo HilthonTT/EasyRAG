@@ -10,8 +10,19 @@ from typing import Any
 
 def _content_id(*parts: Any) -> str:
     """Stable id from content, so re-indexing the same input yields the same ids."""
-    payload = json.dumps(parts, sort_keys=True, ensure_ascii=False, default=str)
+    try:
+        payload = json.dumps(parts, sort_keys=True, ensure_ascii=False, default=str)
+    except TypeError:  # keys of different types can't be sorted: compare them as strings
+        payload = json.dumps(_str_keys(parts), sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
+
+
+def _str_keys(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(k): _str_keys(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_str_keys(v) for v in value]
+    return value
 
 
 @dataclass

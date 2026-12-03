@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
@@ -132,7 +133,10 @@ class Config:
     @classmethod
     def from_yaml(cls, path: str | Path) -> Config:
         with open(path, encoding="utf-8") as f:
-            raw: dict[str, Any] = yaml.safe_load(f) or {}
+            try:
+                raw: dict[str, Any] = yaml.safe_load(f) or {}
+            except yaml.YAMLError as e:
+                raise ValueError(f"{path}: invalid YAML: {e}") from e
         return cls.from_dict(raw)
 
     @classmethod
@@ -266,12 +270,15 @@ _MINIMUMS: dict[tuple[str, str], int] = {
 }
 
 
+_INLINE_COMMENT = re.compile(r"\s+#")
+
+
 def load_dotenv(path: str | Path = ".env") -> None:
     """Minimal .env reader: KEY=VALUE lines; existing environment variables win."""
     path = Path(path)
     if not path.is_file():
         return
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -282,5 +289,7 @@ def load_dotenv(path: str | Path = ".env") -> None:
         value = value.strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
             value = value[1:-1]  # only a matching pair: a value may itself end in a quote
+        elif "#" in value:  # an unquoted value ends at an inline ` # comment`
+            value = _INLINE_COMMENT.split(value, maxsplit=1)[0].strip()
         if key and value:
             os.environ.setdefault(key, value)

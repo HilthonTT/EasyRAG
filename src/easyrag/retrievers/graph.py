@@ -87,7 +87,8 @@ class GraphRetriever(BaseRetriever):
 
     A query is matched against the known entity names. Chunks mentioning a matched entity score
     its IDF; with `hops=1` (the default), chunks mentioning a neighbour of a matched entity also
-    score, at `hop_decay` times its IDF. That second step finds passages that never name what the
+    score, at `hop_decay` times its IDF (and with `hops=2`, neighbours of those neighbours at
+    `hop_decay ** 2`, and so on). That second step finds passages that never name what the
     question asks about: "Who leads the team that builds Nimbus?" reaches the chunk about the
     Platform team's lead through the chunk saying Platform builds Nimbus. Use it next to BM25
     and vectors (`retriever.graph: true` fuses it into hybrid search), not alone.
@@ -201,13 +202,25 @@ class GraphRetriever(BaseRetriever):
             weight = idf(entity)
             for i in mentioning(entity):
                 scores[i] += weight
-        if self.hops:
-            hop_weights: dict[str, float] = {}
-            for entity in seeds:
-                for neighbor, _ in self.neighbors(entity).most_common(self.max_neighbors):
-                    if neighbor not in seeds:
-                        weight = self.hop_decay * idf(neighbor)
+        hop_weights: dict[str, float] = {}
+        reached, frontier = set(seeds), set(seeds)
+        for hop in range(1, self.hops + 1):
+            decay = self.hop_decay**hop  # each further hop counts `hop_decay` times less
+            found: set[str] = set()
+            for entity in sorted(frontier):
+                # Ties broken by name, so results don't depend on the process's hash seed.
+                counts = self.neighbors(entity).items()
+                ranked = sorted(counts, key=lambda kv: (-kv[1], kv[0]))[: self.max_neighbors]
+                for neighbor, _ in ranked:
+                    if neighbor not in reached:
+                        weight = decay * idf(neighbor)
                         hop_weights[neighbor] = max(hop_weights.get(neighbor, 0.0), weight)
+                        found.add(neighbor)
+            if not found:
+                break
+            reached |= found
+            frontier = found
+        if hop_weights:
             for neighbor, weight in hop_weights.items():
                 for i in mentioning(neighbor):
                     scores[i] += weight

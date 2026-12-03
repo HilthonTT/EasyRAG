@@ -38,7 +38,8 @@ class CSVLoader(BaseLoader):
             if header is None:
                 return []
             columns = [name.strip() or f"column {i}" for i, name in enumerate(header, start=1)]
-            for row_number, row in enumerate(reader, start=1):
+            rows = (row for row in reader if row)  # csv gives [] for a blank line
+            for row_number, row in enumerate(rows, start=1):
                 lines = [
                     f"{columns[i] if i < len(columns) else f'column {i + 1}'}: {value.strip()}"
                     for i, value in enumerate(row)
@@ -76,6 +77,8 @@ class JSONLoader(BaseLoader):
                 except json.JSONDecodeError as e:
                     raise ValueError(f"{self.path}: line {line_number} is not JSON: {e}") from e
         else:
+            if not text.strip():
+                return []
             data = json.loads(text)
             if not isinstance(data, list):
                 return self._documents([(None, data)])

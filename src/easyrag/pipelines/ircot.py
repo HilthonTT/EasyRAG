@@ -14,7 +14,9 @@ from easyrag.prompts import (
 from easyrag.schema import RAGResponse
 
 _ANSWER = re.compile(r"So the answer is:\s*(.+)", re.IGNORECASE)
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+# A sentence ends after a lowercase word or a number of 2+ characters (not after "U.S.", "Mr.",
+# initials like "H. W." or a list number like "1."), before what looks like a new sentence.
+_SENTENCE_END = re.compile(r"(?<=[a-z0-9\)\"'”]{2}[.!?])\s+(?=[A-Z\"“'(\[])")
 
 
 class IRCOTPipeline(BasePipeline):

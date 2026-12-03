@@ -4,6 +4,7 @@ from typing import Any
 
 from easyrag.schema import Chunk, Document
 from easyrag.splitters.base import BaseSplitter
+from easyrag.splitters.markdown import MarkdownSplitter
 from easyrag.splitters.recursive import RecursiveCharacterSplitter
 
 # Metadata keys a child chunk carries; `ParentDocumentRetriever` reads them.
@@ -46,12 +47,20 @@ class ParentChildSplitter(BaseSplitter):
             index = 0
             for parent in self.parent.split_documents([doc]):
                 section = str(parent.metadata.get("section", ""))
-                prefix = f"{section}\n\n" if section and parent.content.startswith(section) else ""
+                candidate = f"{section}\n\n"
+                prefix = candidate if section and parent.content.startswith(candidate) else ""
                 body = parent.content[len(prefix) :]
                 # Split the parent's text as if it were the document, keeping its metadata
                 # (language, so code still splits at definitions; and the section).
                 child_doc = Document(content=body, metadata=parent.metadata, id=doc.id)
-                for piece, extra in self._with_prefix(self.child.split_document(child_doc), prefix):
+                child = self.child
+                if isinstance(child, MarkdownSplitter) and isinstance(
+                    self.parent, MarkdownSplitter
+                ):
+                    # The parent already split by heading: don't look for headings again (a
+                    # parent cut inside a code fence would turn `# comment` lines into them).
+                    child = child._recursive
+                for piece, extra in self._with_prefix(child.split_document(child_doc), prefix):
                     metadata = {
                         **parent.metadata,
                         **extra,

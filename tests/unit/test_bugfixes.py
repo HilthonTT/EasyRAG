@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import os
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import pytest
 
 from easyrag.config import Config
 from easyrag.evaluation.citations import parse_markers
@@ -138,3 +141,127 @@ def test_literal_source_filter_matches_windows_paths() -> None:
 def test_fractional_breakpoint_percentile_is_accepted() -> None:
     config = Config.from_dict({"splitter": {"breakpoint_percentile": 92.5}})
     assert config.splitter.breakpoint_percentile == 92.5
+
+
+# --- second review ---------------------------------------------------------------------------
+
+
+def test_parent_child_keeps_text_that_merely_starts_like_the_heading() -> None:
+    from easyrag.splitters import RecursiveCharacterSplitter
+
+    splitter = ParentChildSplitter(
+        MarkdownSplitter(200, 0, include_headings=False), RecursiveCharacterSplitter(50, 0)
+    )
+    text = "# Note\n\nNotes are important. Keep them short and sweet always."
+    assert splitter.split_text(text)[0].startswith("Notes are important.")
+
+
+def test_parent_child_markdown_child_ignores_comments_in_a_split_code_fence() -> None:
+    lines = "\n".join(f"echo line {i}" for i in range(30))
+    text = f"# Setup\n\n```bash\n{lines}\n# install deps now\npip install x\n```\n"
+    splitter = ParentChildSplitter(MarkdownSplitter(400, 0), MarkdownSplitter(150, 0))
+    chunks = splitter.split_documents([Document(content=text)])
+    assert {c.metadata["section"] for c in chunks} == {"Setup"}
+    assert any("# install deps now" in c.content for c in chunks)
+
+
+def test_csv_rows_skip_blank_lines_and_empty_json_loads(tmp_path: Path) -> None:
+    from easyrag.loaders import CSVLoader
+
+    (tmp_path / "a.csv").write_text("a,b\n1,2\n\n3,4\n", encoding="utf-8")
+    assert [d.metadata["row"] for d in CSVLoader(tmp_path / "a.csv").load()] == [1, 2]
+    (tmp_path / "e.json").write_text("  \n", encoding="utf-8")
+    assert JSONLoader(tmp_path / "e.json").load() == []
+
+
+def test_dotenv_handles_bom_and_inline_comments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from easyrag.config import load_dotenv
+
+    for key in ("EZ_TEST_A", "EZ_TEST_B", "EZ_TEST_C"):
+        monkeypatch.delenv(key, raising=False)
+    env = tmp_path / ".env"
+    env.write_text("﻿EZ_TEST_A=8  # more\nEZ_TEST_B='x # y'\nEZ_TEST_C=a#b\n", "utf-8")
+    load_dotenv(env)
+    assert (os.environ["EZ_TEST_A"], os.environ["EZ_TEST_B"], os.environ["EZ_TEST_C"]) == (
+        "8",
+        "x # y",
+        "a#b",
+    )
+    for key in ("EZ_TEST_A", "EZ_TEST_B", "EZ_TEST_C"):
+        monkeypatch.delenv(key, raising=False)
+
+
+def test_invalid_yaml_config_is_a_value_error(tmp_path: Path) -> None:
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("a: [\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid YAML"):
+        Config.from_yaml(bad)
+
+
+def test_ircot_first_sentence_survives_abbreviations() -> None:
+    from easyrag.pipelines.ircot import _first_sentence
+
+    assert _first_sentence("The U.S. leader was George H. W. Bush. Then X.") == (
+        "The U.S. leader was George H. W. Bush."
+    )
+    assert _first_sentence("1. Jaws was directed by Spielberg. Next.") == (
+        "1. Jaws was directed by Spielberg."
+    )
+
+
+def test_agent_search_query_ends_at_its_bracket_and_empty_finish_falls_back() -> None:
+    assert AgentPipeline._parse_action("Action: search[leader 1990] and then") == (
+        "search",
+        "leader 1990",
+    )
+    from easyrag.embeddings.fake import FakeEmbeddings
+    from easyrag.retrievers.vector import VectorRetriever
+    from easyrag.vectorstores.in_memory import InMemoryVectorStore
+
+    retriever = VectorRetriever(FakeEmbeddings(), InMemoryVectorStore())
+    agent = AgentPipeline(retriever, _Reply("Thought: done\nAction: finish[]"))
+    agent.index([Document(content="Paris is in France.")])
+    assert agent.run("Where is Paris?").answer != ""
+
+
+def test_ids_with_mixed_metadata_key_types() -> None:
+    assert Document("x", {1: "a", "b": 2}).id
+
+
+def test_filters_strip_values_and_match_list_metadata() -> None:
+    from easyrag.filters import parse_filter_args
+
+    assert parse_filter_args(["page = 3"]) == {"page": "3"}
+    chunk = Chunk(content="x", document_id="d", metadata={"keywords": ["vacation", "leave"]})
+    predicate = compile_filter({"keywords": "vac*"})
+    assert predicate is not None and predicate(chunk)
+
+
+def test_parse_entities_keeps_leading_decimals() -> None:
+    from easyrag.enrichers import parse_entities
+
+    assert parse_entities("2.5 GHz processor\n2024. budget\n1. Paris") == [
+        "2.5 GHz processor",
+        "budget",
+        "Paris",
+    ]
+
+
+def test_graph_hops_reach_further_and_ties_are_deterministic() -> None:
+    from easyrag.retrievers.graph import GraphRetriever
+
+    chunks = [
+        Chunk(content="a", document_id="1", metadata={"entities": ["Nimbus", "Platform"]}),
+        Chunk(content="b", document_id="2", metadata={"entities": ["Platform", "Alice"]}),
+        Chunk(content="c", document_id="3", metadata={"entities": ["Alice", "Berlin"]}),
+        Chunk(content="d", document_id="4", metadata={"entities": ["Zed"]}),
+    ]
+    found = {}
+    for hops in (1, 2):
+        graph = GraphRetriever(top_k=10, hops=hops)
+        graph.add_chunks(chunks)
+        found[hops] = {r.chunk.content for r in graph.retrieve("What is Nimbus?")}
+    assert found[1] == {"a", "b"}
+    assert found[2] == {"a", "b", "c"}
