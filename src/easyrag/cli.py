@@ -12,10 +12,10 @@ from pathlib import Path
 from easyrag.config import Config
 from easyrag.conversation import Conversation
 from easyrag.evaluation.citations import invalid_citations
-from easyrag.factory import build_judge, build_pipeline
+from easyrag.factory import build_judge, build_loader, build_pipeline
 from easyrag.filters import compile_filter, parse_filter_args
 from easyrag.generators.base import Usage
-from easyrag.loaders.directory import DirectoryLoader
+from easyrag.multimodal import MODALITY_KEY, prune_media
 from easyrag.pipelines.base import BasePipeline
 from easyrag.schema import Document, RetrievedChunk
 
@@ -42,7 +42,7 @@ def _main(argv: list[str] | None) -> None:
     sub = parser.add_subparsers(dest="command", required=True)
 
     index = sub.add_parser("index", help="Index a folder (or file) of documents and save it")
-    index.add_argument("docs", help="Directory or file: .txt .md .rst .pdf .html")
+    index.add_argument("docs", help="Directory or file: .txt .md .pdf .html .docx .csv ...")
     index.add_argument("--glob", default="**/*", help="File pattern inside the directory")
     index.add_argument(
         "--update",
@@ -100,22 +100,24 @@ def _main(argv: list[str] | None) -> None:
 
     if args.command == "index":
         if args.update:
-            _update(pipeline, args.docs, args.glob, index_dir)
+            _update(pipeline, config, args.docs, args.glob, index_dir)
         else:
-            n_docs, n_chunks = _index(pipeline, args.docs, args.glob)
+            n_docs, n_chunks = _index(pipeline, config, args.docs, args.glob)
             print(f"Indexed {n_docs} documents into {n_chunks} chunks -> {index_dir}")
         pipeline.save(index_dir)
+        _prune_media(pipeline, config)
         return
     if args.command == "remove":
-        _prepare(pipeline, None, index_dir)
+        _prepare(pipeline, config, None, index_dir)
         removed = pipeline.remove(args.sources)
         if not removed:
             raise SystemExit(f"No indexed chunks come from: {', '.join(args.sources)}")
         pipeline.save(index_dir)
+        _prune_media(pipeline, config)
         print(f"Removed {removed} chunks; {len(pipeline.chunks)} left -> {index_dir}")
         return
 
-    _prepare(pipeline, getattr(args, "docs", None), index_dir)
+    _prepare(pipeline, config, getattr(args, "docs", None), index_dir)
     if metadata_filter:
         _apply_filter(pipeline, metadata_filter)
 
@@ -187,8 +189,8 @@ def _apply_filter(pipeline: BasePipeline, metadata_filter: dict[str, object]) ->
     print(f"Filter {shown}: {matching} of {len(pipeline.chunks)} chunks.", file=sys.stderr)
 
 
-def _load(docs: str, glob: str = "**/*") -> list[Document]:
-    loader = DirectoryLoader(docs, glob=glob)
+def _load(config: Config, docs: str, glob: str = "**/*") -> list[Document]:
+    loader = build_loader(config, docs, glob)
     try:
         documents = loader.load()
     except (OSError, ImportError) as e:  # bad path, or a .pdf without the pdf extra
@@ -200,16 +202,18 @@ def _load(docs: str, glob: str = "**/*") -> list[Document]:
     return documents
 
 
-def _index(pipeline: BasePipeline, docs: str, glob: str = "**/*") -> tuple[int, int]:
-    documents = _load(docs, glob)
+def _index(
+    pipeline: BasePipeline, config: Config, docs: str, glob: str = "**/*"
+) -> tuple[int, int]:
+    documents = _load(config, docs, glob)
     return len(documents), pipeline.index(documents)
 
 
-def _update(pipeline: BasePipeline, docs: str, glob: str, index_dir: Path) -> None:
+def _update(pipeline: BasePipeline, config: Config, docs: str, glob: str, index_dir: Path) -> None:
     """Refresh the saved index (if any) with the current contents of `docs`."""
     if (index_dir / "manifest.json").exists():
         _load_index(pipeline, index_dir)
-    documents = _load(docs, glob)
+    documents = _load(config, docs, glob)
     added, removed = pipeline.update(documents)
     removed += pipeline.remove_missing(docs)
     print(
@@ -218,9 +222,9 @@ def _update(pipeline: BasePipeline, docs: str, glob: str, index_dir: Path) -> No
     )
 
 
-def _prepare(pipeline: BasePipeline, docs: str | None, index_dir: Path) -> None:
+def _prepare(pipeline: BasePipeline, config: Config, docs: str | None, index_dir: Path) -> None:
     if docs:
-        n_docs, n_chunks = _index(pipeline, docs)
+        n_docs, n_chunks = _index(pipeline, config, docs)
         print(f"Indexed {n_docs} documents into {n_chunks} chunks.", file=sys.stderr)
     else:
         try:
@@ -290,7 +294,15 @@ def _print_answer(
 def _cite(result: RetrievedChunk) -> str:
     name = Path(result.chunk.source).name or "(unknown)"
     page = result.chunk.metadata.get("page")
-    return f"{name} p.{page}" if page else name
+    cite = f"{name} p.{page}" if page else name
+    modality = result.chunk.metadata.get(MODALITY_KEY)
+    return f"{cite} ({modality})" if modality else cite
+
+
+def _prune_media(pipeline: BasePipeline, config: Config) -> None:
+    """Delete images no chunk refers to any more (their file changed or was removed)."""
+    media = config.multimodal.media_dir or str(Path(config.pipeline.index_dir) / "media")
+    prune_media(media, pipeline.chunks)
 
 
 def _print_contexts(contexts: list[RetrievedChunk]) -> None:

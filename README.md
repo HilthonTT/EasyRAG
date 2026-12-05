@@ -31,7 +31,8 @@ uv sync
 
 Optional extras: `uv sync --extra openai`, `--extra anthropic`, `--extra huggingface`,
 `--extra pdf`, `--extra faiss`, `--extra qdrant`, `--extra chroma`, `--extra pgvector`,
-`--extra tokens`, or `--extra all`.
+`--extra tokens`, `--extra images` (pictures inside PDFs), or `--extra all`. Docling, for tables,
+equations and figures in PDFs, is separate because it is large: `--extra docling`.
 
 ## Quickstart
 
@@ -99,6 +100,34 @@ code records its `language`. Hidden folders (`.git`, `.venv`, `.rag_index`), `no
 | `splitter.keywords: 5` | An LLM adds search keywords, synonyms included, to each chunk ("Keywords: PTO; vacation; ..."), so a question can match words the text never uses (one LLM call per new chunk) |
 | `splitter.questions: 3` | An LLM adds questions each chunk answers; a user's question matches a written question better than the statement answering it (one LLM call per new chunk) |
 | `splitter.raptor: true` | RAPTOR: clusters each file's chunks by embedding and indexes an LLM summary of each cluster, then summaries of summaries (`raptor_levels`, `raptor_cluster_size`), so questions about a whole document can match. Rebuilt for a file when its chunks change |
+
+## Tables, equations and images
+
+Turn these on to index each table, display equation and image as a chunk of its own, as
+[RAG-Anything](https://github.com/HKUDS/RAG-Anything) does. The text keeps a marker in its place
+(`[Table 2: Office locations]`), and the element chunk is never cut mid-way: a table keeps its
+header row (a long one is split between rows, repeating the header), an equation stays whole.
+
+```yaml
+multimodal:
+  tables: true     # Markdown tables, HTML <table>, Word tables, Docling's PDF tables
+  equations: true  # $$...$$ and \[...\], display MathML, Word equations (converted to LaTeX)
+  images: true     # .png/.jpg/.gif/.webp files, local images linked from Markdown and HTML,
+                   # pictures in Word files and PDFs (saved to <index_dir>/media)
+  describe: true   # an LLM describes each element while indexing; a vision model each image
+```
+
+| Setting | What it does |
+| ------- | ------------ |
+| `multimodal.describe: true` | One LLM call per element: a table gets a summary of what its rows and columns say, an equation an explanation, an image a description of what it shows (diagram, chart, text in it). The description is put under the element's label, so "which office is the largest" finds a table of names and numbers, and a chart is found by what it shows rather than its file name. Turn on `cache.llm` so re-indexing does not pay again |
+| `vision.provider` | The model that looks at images; empty uses `generator`. Anthropic and OpenAI models read images; with Ollama, pick a vision model (`vision.provider: ollama`, `vision.model: llava`) |
+| `multimodal.parser: docling` | Reads `.pdf`, `.docx`, `.pptx` and `.xlsx` with [Docling](https://github.com/docling-project/docling) (`uv sync --extra docling`; it downloads its models on first use): PDF tables with their structure, equations as LaTeX and figures with captions, which pypdf cannot find. The built-in PDF loader only extracts the pictures (`--extra images`) |
+| `multimodal.min_image_size: 32` | Skips images smaller than this many pixels on either side (icons, bullets, rules) |
+
+Sources list element chunks with their kind, e.g. `report.pdf p.3 (table)`, and the prompt labels
+them too. In Python, pass the options to the loader:
+`DirectoryLoader("docs", elements=ElementOptions(tables=True, equations=True))`, or build it from
+config with `easyrag.factory.build_loader(config, "docs")`.
 
 ## Retrieval
 

@@ -19,12 +19,15 @@ from easyrag.embeddings import BaseEmbeddings, HashingEmbeddings
 from easyrag.enrichers import (
     BaseEnricher,
     ContextualEnricher,
+    ElementDescriber,
     EntityEnricher,
     KeywordEnricher,
     QuestionEnricher,
 )
 from easyrag.evaluation.judge import LLMJudge
 from easyrag.generators import BaseGenerator, EchoGenerator
+from easyrag.loaders.directory import DirectoryLoader
+from easyrag.multimodal import ElementOptions
 from easyrag.raptor import RaptorSummarizer
 from easyrag.rerankers import BaseReranker, RerankerChain
 from easyrag.retrievers import (
@@ -233,11 +236,15 @@ def build_compressor(
     raise ValueError(f"Unknown compressor.provider: {cfg.provider!r}")
 
 
-def build_enrichers(config: Config, generator: BaseGenerator) -> list[BaseEnricher]:
-    """Index-time LLM steps: contextual retrieval, keywords and questions per chunk, and LLM
-    entity extraction for the graph. Context comes first: it is written from the chunk's own
-    text, before keywords and questions are added to it."""
+def build_enrichers(
+    config: Config, generator: BaseGenerator, vision: BaseGenerator | None = None
+) -> list[BaseEnricher]:
+    """Index-time LLM steps: element descriptions, contextual retrieval, keywords and questions
+    per chunk, and LLM entity extraction for the graph. Descriptions come first, so the later
+    steps read them; context comes before keywords and questions, from the chunk's own text."""
     enrichers: list[BaseEnricher] = []
+    if config.multimodal.describe:
+        enrichers.append(ElementDescriber(generator, vision))
     if config.splitter.contextual:
         enrichers.append(ContextualEnricher(generator))
     if config.splitter.keywords:
@@ -265,6 +272,7 @@ def check_llm_features(config: Config) -> None:
         ),
         "reranker.provider: llm": config.reranker.provider == "llm",
         "compressor.provider: llm": config.compressor.provider == "llm",
+        "multimodal.describe: true": config.multimodal.describe,
     }
     used = [name for name, on in features.items() if on]
     if used:
@@ -272,6 +280,31 @@ def check_llm_features(config: Config) -> None:
             f"{', '.join(used)} needs an LLM, but generator.provider is echo; "
             "set generator.provider (anthropic, openai or ollama)"
         )
+
+
+def build_vision(config: Config, generator: BaseGenerator) -> BaseGenerator | None:
+    """The model that describes images (`multimodal.describe` with `multimodal.images`): the
+    `vision` section, or `generator` when `vision.provider` is empty. None when not needed."""
+    mm = config.multimodal
+    if not (mm.describe and mm.images):
+        return None
+    if config.vision.provider:
+        vision = cached_generator(build_generator(config.vision, "vision"), config.cache)
+    else:
+        vision = generator
+    if config.vision.provider == "echo" or not vision.supports_images:
+        raise ValueError(
+            "multimodal.describe with multimodal.images needs a vision model: set "
+            "vision.provider (anthropic, openai or ollama) or a generator that reads images"
+        )
+    return vision
+
+
+def build_loader(config: Config, path: str | Path, glob: str = "**/*") -> DirectoryLoader:
+    """A `DirectoryLoader` for `path` with the `multimodal` options (images found inside
+    documents go to `multimodal.media_dir`, by default `<pipeline.index_dir>/media`)."""
+    elements = ElementOptions.from_config(config.multimodal, config.pipeline.index_dir)
+    return DirectoryLoader(path, glob=glob, elements=elements)
 
 
 def build_generator(cfg: GeneratorConfig, section: str = "generator") -> BaseGenerator:
@@ -339,7 +372,7 @@ def build_components(config: Config) -> dict[str, Any]:
         "reranker": build_reranker(config.reranker, embeddings, generator),
         "top_k": config.retriever.top_k,
         "fetch_k": config.reranker.fetch_k,
-        "enrichers": build_enrichers(config, generator),
+        "enrichers": build_enrichers(config, generator, build_vision(config, generator)),
         "compressor": build_compressor(config.compressor, embeddings, generator),
         "summarizer": build_summarizer(config, embeddings, generator),
     }

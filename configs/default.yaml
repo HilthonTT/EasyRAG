@@ -76,6 +76,23 @@ judge: # used by `easyrag eval --judge`
   base_url: ""
   max_retries: 2
 
+multimodal: # tables, equations and images as chunks of their own (RAG-Anything style)
+  tables: false # index each table as a chunk (Markdown), never split mid-row
+  equations: false # index display equations ($$...$$, \[...\], Word equations) as chunks (LaTeX)
+  images: false # index image files, and images in .md, .html, .docx and .pdf files
+  describe: false # an LLM describes each table and equation, a vision model each image (one call each)
+  parser: builtin # builtin | docling (uv sync --extra docling): PDF tables, equations and figures; .pptx, .xlsx
+  media_dir: "" # where images found inside documents go; empty = <pipeline.index_dir>/media
+  min_image_size: 32 # skip images smaller than this many pixels on either side (icons, rules)
+
+vision: # describes images for multimodal.describe
+  provider: "" # empty = same as generator; anthropic | openai | ollama (a vision model, e.g. llava)
+  model: ""
+  max_tokens: 16000
+  effort: low
+  base_url: ""
+  max_retries: 2
+
 cache: # on-disk caches in cache.dir, off by default
   dir: .rag_cache
   embeddings: false # embed each distinct text once, so re-indexing unchanged text is free

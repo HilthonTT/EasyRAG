@@ -99,6 +99,17 @@ class CompressorConfig:
 
 
 @dataclass
+class MultimodalConfig:
+    tables: bool = False  # index each table as a chunk of its own (Markdown), never split mid-row
+    equations: bool = False  # index display equations as chunks of their own (LaTeX)
+    images: bool = False  # index image files and the images in .md, .html, .docx and .pdf files
+    describe: bool = False  # an LLM describes each element while indexing (vision for images)
+    parser: str = "builtin"  # builtin | docling (PDF tables, equations, figures; .pptx, .xlsx)
+    media_dir: str = ""  # images found inside documents; empty = <pipeline.index_dir>/media
+    min_image_size: int = 32  # skip images smaller than this (pixels) on either side
+
+
+@dataclass
 class CacheConfig:
     dir: str = ".rag_cache"
     embeddings: bool = False  # store embeddings, so re-indexing unchanged text is free
@@ -117,6 +128,10 @@ class Config:
         default_factory=lambda: GeneratorConfig(provider="")
     )  # "" = same as generator
     compressor: CompressorConfig = field(default_factory=CompressorConfig)
+    multimodal: MultimodalConfig = field(default_factory=MultimodalConfig)
+    vision: GeneratorConfig = field(
+        default_factory=lambda: GeneratorConfig(provider="")
+    )  # describes images for multimodal.describe; "" = same as generator
     pipeline: PipelineConfig = field(default_factory=PipelineConfig)
     cache: CacheConfig = field(default_factory=CacheConfig)
 
@@ -196,6 +211,8 @@ class Config:
                 "splitter.breakpoint_percentile must be above 0 and at most 100, got "
                 f"{self.splitter.breakpoint_percentile}"
             )
+        if self.multimodal.parser not in ("builtin", "docling"):
+            raise ValueError(f"Unknown multimodal.parser: {self.multimodal.parser!r}")
         if self.retriever.fusion not in ("rrf", "weighted"):
             raise ValueError(f"Unknown retriever.fusion: {self.retriever.fusion!r}")
         if not 0 <= self.retriever.keyword_weight <= 1:
@@ -264,6 +281,9 @@ _MINIMUMS: dict[tuple[str, str], int] = {
     ("generator", "max_retries"): 0,
     ("judge", "max_tokens"): 1,
     ("judge", "max_retries"): 0,
+    ("vision", "max_tokens"): 1,
+    ("vision", "max_retries"): 0,
+    ("multimodal", "min_image_size"): 1,
     ("pipeline", "max_iterations"): 1,
     ("pipeline", "num_queries"): 0,
     ("pipeline", "chat_history"): 0,

@@ -171,7 +171,10 @@ def format_context(results: list[RetrievedChunk]) -> str:
 
     for i, r in enumerate(results, start=1):
         source = r.chunk.source
-        header = f"[{i}] (source: {Path(source).name})" if source else f"[{i}]"
+        modality = r.chunk.metadata.get("modality")  # a table, equation or image chunk
+        details = [f"source: {Path(source).name}"] if source else []
+        details += [str(modality)] if modality else []
+        header = f"[{i}] ({', '.join(details)})" if details else f"[{i}]"
         parts.append(f"{header}\n{r.chunk.content}")
 
     return "\n\n".join(parts)

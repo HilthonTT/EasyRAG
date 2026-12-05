@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from easyrag.multimodal import is_element
 from easyrag.schema import Chunk, Document
-from easyrag.splitters.base import BaseSplitter
+from easyrag.splitters.base import BaseSplitter, element_chunks
 from easyrag.splitters.markdown import MarkdownSplitter
 from easyrag.splitters.recursive import RecursiveCharacterSplitter
 
@@ -44,6 +45,9 @@ class ParentChildSplitter(BaseSplitter):
     def split_documents(self, documents: list[Document]) -> list[Chunk]:
         chunks: list[Chunk] = []
         for doc in documents:
+            if is_element(doc):  # searched and returned whole: it is its own parent
+                chunks.extend(element_chunks(doc, self.chunk_size, self.length))
+                continue
             index = 0
             for parent in self.parent.split_documents([doc]):
                 section = str(parent.metadata.get("section", ""))

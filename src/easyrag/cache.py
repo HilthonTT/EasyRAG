@@ -20,13 +20,13 @@ import hashlib
 import json
 import sqlite3
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import numpy as np
 
 from easyrag.embeddings.base import BaseEmbeddings
-from easyrag.generators.base import BaseGenerator, Usage
+from easyrag.generators.base import BaseGenerator, ImageInput, Usage
 
 CACHE_VERSION = "1"  # bump when the stored format changes, so old entries become misses
 
@@ -151,6 +151,26 @@ class CachedGenerator(BaseGenerator):
 
     def _key(self, prompt: str, system: str | None) -> str:
         return cache_key(self.name, system, prompt)
+
+    @property
+    def supports_images(self) -> bool:
+        return self.generator.supports_images
+
+    def generate_with_images(
+        self, prompt: str, images: Sequence[ImageInput], system: str | None = None
+    ) -> str:
+        if not images:
+            return self.generate(prompt, system)
+        digests = [f"{t}:{hashlib.sha256(d).hexdigest()}" for t, d in images]
+        key = cache_key(self.name, system, prompt, *digests)
+        cached = self.cache.get(key)
+        if cached is not None:
+            self.hits += 1
+            return cached.decode("utf-8")
+        self.misses += 1
+        answer = self.generator.generate_with_images(prompt, images, system)
+        self.cache.set(key, answer.encode("utf-8"))
+        return answer
 
     def generate(self, prompt: str, system: str | None = None) -> str:
         key = self._key(prompt, system)

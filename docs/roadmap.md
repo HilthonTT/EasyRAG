@@ -101,3 +101,18 @@ Each is a new class in `src/easyrag/pipelines/`, registered in `PIPELINES`. Flas
       1.000 / 0.915, MMR 0.3 and Qdrant unchanged. That set has short single-topic files and
       single-hop questions, so it is near its ceiling; a fair test needs long documents and
       multi-hop questions
+
+## 7. Tables, equations and images (after RAG-Anything)
+
+- [x] **Elements:** tables, display equations and images become chunks of their own
+      (`multimodal.tables` / `equations` / `images`), never split mid-way; the text keeps a marker.
+      Markdown, HTML, Word (equations converted from OMML to LaTeX), image files, and pictures in
+      PDFs
+- [x] **Docling parser:** PDF tables, equations and figures, plus `.pptx` and `.xlsx`
+      (`multimodal.parser: docling`)
+- [x] **Descriptions:** an LLM describes each table and equation and a vision model each image
+      while indexing (`multimodal.describe`, `vision.*`)
+- [ ] Show retrieved images to a vision-capable generator when answering, not only their
+      descriptions
+- [ ] An evaluation set with questions answered by tables and figures, to measure all of this
+

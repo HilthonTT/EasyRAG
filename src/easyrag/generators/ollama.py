@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import http.client
 import json
 import random
@@ -7,10 +8,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any, TypeVar
 
-from easyrag.generators.base import BaseGenerator
+from easyrag.generators.base import BaseGenerator, ImageInput
 
 DEFAULT_MODEL = "llama3.2"
 DEFAULT_BASE_URL = "http://localhost:11434"
@@ -49,11 +50,16 @@ class OllamaGenerator(BaseGenerator):
     def name(self) -> str:
         return f"ollama:{self.base_url}:{self.model}"
 
-    def _request(self, prompt: str, system: str | None, stream: bool) -> Any:
-        messages = [{"role": "system", "content": system}] if system else []
-        body = {
+    def _request(
+        self, prompt: str, system: str | None, stream: bool, images: Sequence[ImageInput] = ()
+    ) -> Any:
+        messages: list[dict[str, Any]] = [{"role": "system", "content": system}] if system else []
+        user: dict[str, Any] = {"role": "user", "content": prompt}
+        if images:  # a vision model such as llava or llama3.2-vision
+            user["images"] = [base64.b64encode(data).decode("ascii") for _, data in images]
+        body: dict[str, Any] = {
             "model": self.model,
-            "messages": [*messages, {"role": "user", "content": prompt}],
+            "messages": [*messages, user],
             "stream": stream,
         }
         if self.max_tokens:
@@ -68,9 +74,18 @@ class OllamaGenerator(BaseGenerator):
     def _with_retries(self, attempt: Callable[[], T]) -> T:
         return ollama_with_retries(attempt, self.max_retries)
 
+    @property
+    def supports_images(self) -> bool:
+        return True
+
     def generate(self, prompt: str, system: str | None = None) -> str:
+        return self.generate_with_images(prompt, (), system)
+
+    def generate_with_images(
+        self, prompt: str, images: Sequence[ImageInput], system: str | None = None
+    ) -> str:
         def attempt() -> dict[str, Any]:
-            with self._request(prompt, system, stream=False) as response:
+            with self._request(prompt, system, stream=False, images=images) as response:
                 data: dict[str, Any] = json.loads(response.read())
                 return data
 

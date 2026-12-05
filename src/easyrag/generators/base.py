@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextvars
 import threading
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import Executor
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -12,6 +12,9 @@ from typing import TypeVar
 
 T = TypeVar("T")
 R = TypeVar("R")
+
+# An image for a vision model: (media type such as "image/png", the file's bytes).
+ImageInput = tuple[str, bytes]
 
 # Guards the running totals: generators may be called from several threads (parallel eval).
 _USAGE_LOCK = threading.RLock()
@@ -79,6 +82,17 @@ class BaseGenerator(ABC):
     def stream(self, prompt: str, system: str | None = None) -> Iterator[str]:
         """Yield the response in pieces as it is produced. Defaults to one piece."""
         yield self.generate(prompt, system)
+
+    @property
+    def supports_images(self) -> bool:
+        """Whether `generate_with_images` works (the model itself must also be a vision one)."""
+        return False
+
+    def generate_with_images(
+        self, prompt: str, images: Sequence[ImageInput], system: str | None = None
+    ) -> str:
+        """Return the model's completion for `prompt`, with `images` shown before it."""
+        raise NotImplementedError(f"{type(self).__name__} cannot read images")
 
     @property
     def name(self) -> str:

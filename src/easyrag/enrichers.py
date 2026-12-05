@@ -13,8 +13,21 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from pathlib import Path
 
-from easyrag.generators.base import BaseGenerator, map_in_context
+from easyrag.generators.base import BaseGenerator, ImageInput, map_in_context
+from easyrag.multimodal import (
+    CAPTION_KEY,
+    DESCRIPTION_KEY,
+    EQUATION,
+    IMAGE,
+    IMAGE_PATH_KEY,
+    MAX_IMAGE_BYTES,
+    MODALITY_KEY,
+    SURROUNDING_KEY,
+    TABLE,
+    image_media_type,
+)
 from easyrag.schema import Chunk, Document
 
 CONTEXT_PROMPT = """<document>
@@ -50,6 +63,30 @@ user would ask them. Write one per line, with no numbering or answers.
 
 Passage:
 {chunk}"""
+
+TABLE_PROMPT = """{context}Here is a table from {source}:
+<table>
+{content}
+</table>
+
+Describe this table for a search index in two to four sentences: what it is about, what its \
+rows and columns hold, and the main facts, figures or trends in it (name the key values). \
+Answer with only the description."""
+
+EQUATION_PROMPT = """{context}Here is an equation from {source}:
+<equation>
+{content}
+</equation>
+
+Explain this equation for a search index in one to three sentences: what it states or \
+computes, what its symbols stand for (as far as the context says) and what it is used for. \
+Answer with only the explanation."""
+
+IMAGE_PROMPT = """{context}The image above is from {source}{caption}.
+
+Describe it for a search index in two to four sentences: what it shows (diagram, chart, photo, \
+screenshot, ...), any text, labels, numbers or data in it, and what it tells the reader. \
+Answer with only the description."""
 
 CONTEXT_KEY = "context"
 ENTITIES_KEY = "entities"
@@ -180,6 +217,70 @@ class QuestionEnricher(_ListEnricher):
     @staticmethod
     def join(items: list[str]) -> str:
         return " ".join(items)
+
+
+class ElementDescriber(_ParallelEnricher):
+    """An LLM describes each table and equation chunk, and a vision model each image chunk
+    (`multimodal.describe`; see `easyrag.multimodal`), as RAG-Anything does.
+
+    The description goes right after the chunk's label line ("Table 2: Office locations"), so
+    "which office is the largest" can find a table that only holds names and numbers, and an
+    image is searchable by what it shows rather than its file name. It is also kept in
+    `metadata["description"]`. Text chunks pass through unchanged. One LLM call per element;
+    an image that is missing or too large is left as it is.
+    """
+
+    def __init__(
+        self,
+        generator: BaseGenerator,
+        vision: BaseGenerator | None = None,
+        workers: int = 4,
+    ) -> None:
+        super().__init__(generator, workers)
+        self.vision = vision or generator
+
+    def enrich_one(self, chunk: Chunk, document: Document | None) -> Chunk:
+        modality = chunk.metadata.get(MODALITY_KEY)
+        if modality not in (TABLE, EQUATION, IMAGE) or chunk.metadata.get(DESCRIPTION_KEY):
+            return chunk
+        surrounding = str(chunk.metadata.get(SURROUNDING_KEY, ""))
+        context = f"<context>\n{surrounding}\n</context>\n\n" if surrounding else ""
+        source = Path(chunk.source).name or "a document"
+        if modality == IMAGE:
+            image = _read_image(str(chunk.metadata.get(IMAGE_PATH_KEY, "")))
+            if image is None:
+                return chunk
+            caption = chunk.metadata.get(CAPTION_KEY)
+            prompt = IMAGE_PROMPT.format(
+                context=context,
+                source=source,
+                caption=f', captioned "{caption}"' if caption else "",
+            )
+            reply = self.vision.generate_with_images(prompt, [image])
+        else:
+            template = TABLE_PROMPT if modality == TABLE else EQUATION_PROMPT
+            reply = self.generator.generate(
+                template.format(context=context, source=source, content=chunk.content)
+            )
+        description = " ".join(reply.split())
+        if not description:
+            return chunk
+        label, _, body = chunk.content.partition("\n")
+        content = f"{label}\n{description}" + (f"\n\n{body}" if body else "")
+        metadata = {**chunk.metadata, DESCRIPTION_KEY: description}
+        return replace(chunk, content=content, metadata=metadata)
+
+
+def _read_image(path: str) -> ImageInput | None:
+    media_type = image_media_type(path) if path else None
+    if media_type is None:
+        return None
+    try:
+        if Path(path).stat().st_size > MAX_IMAGE_BYTES:
+            return None
+        return media_type, Path(path).read_bytes()
+    except OSError:
+        return None
 
 
 def parse_entities(reply: str, max_length: int = 80) -> list[str]:

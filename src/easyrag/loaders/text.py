@@ -4,20 +4,40 @@ from pathlib import Path
 from typing import Any
 
 from easyrag.loaders.base import BaseLoader
+from easyrag.multimodal import ElementCollector, ElementOptions, extract_markdown
 from easyrag.schema import Document
+
+MARKDOWN_SUFFIXES = (".md", ".markdown")
 
 
 class TextLoader(BaseLoader):
-    """Load a single plain-text or Markdown file."""
+    """Load a single plain-text or Markdown file.
 
-    def __init__(self, path: str | Path, encoding: str = "utf-8-sig") -> None:
+    With `elements` (see `easyrag.multimodal`), a Markdown file's tables, display equations and
+    linked local images become documents of their own, after the text document.
+    """
+
+    def __init__(
+        self,
+        path: str | Path,
+        encoding: str = "utf-8-sig",
+        elements: ElementOptions | None = None,
+    ) -> None:
         self.path = Path(path)
         self.encoding = encoding
+        self.elements = elements
 
     def load(self) -> list[Document]:
         # One badly encoded file should not abort indexing a whole folder.
         content = self.path.read_text(encoding=self.encoding, errors="replace")
-        return [Document(content=content, metadata=self.metadata())]
+        metadata = self.metadata()
+        if not (self.elements and self.elements.any) or (
+            self.path.suffix.lower() not in MARKDOWN_SUFFIXES
+        ):
+            return [Document(content=content, metadata=metadata)]
+        collector = ElementCollector(metadata)
+        content = extract_markdown(content, collector, self.elements, self.path.parent)
+        return [Document(content=content, metadata=metadata), *collector.documents]
 
     def metadata(self) -> dict[str, Any]:
         return {"source": str(self.path)}

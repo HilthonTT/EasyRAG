@@ -5,11 +5,14 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from easyrag.loaders.base import BaseLoader
+from easyrag.loaders.docling import DOCLING_SUFFIXES, DoclingLoader
 from easyrag.loaders.docx import DocxLoader
 from easyrag.loaders.html import HTMLLoader
+from easyrag.loaders.image import ImageLoader
 from easyrag.loaders.pdf import PDFLoader
 from easyrag.loaders.structured import CSVLoader, JSONLoader
 from easyrag.loaders.text import CODE_LANGUAGES, CodeLoader, TextLoader
+from easyrag.multimodal import IMAGE_MEDIA_TYPES, ElementOptions
 from easyrag.schema import Document
 
 LOADERS_BY_SUFFIX: dict[str, Callable[[Path], BaseLoader]] = {
@@ -35,9 +38,37 @@ LOADERS_BY_SUFFIX: dict[str, Callable[[Path], BaseLoader]] = {
 SKIPPED_DIRS = frozenset({"node_modules", "__pycache__", "venv", "site-packages", "dist-packages"})
 
 
-def _load_file(path: Path) -> list[Document]:
-    loader_cls = LOADERS_BY_SUFFIX.get(path.suffix.lower(), TextLoader)
+# Loaders that take `elements=` (tables, equations and images; see `easyrag.multimodal`).
+_ELEMENT_LOADERS: tuple[Callable[..., BaseLoader], ...] = (
+    TextLoader,
+    HTMLLoader,
+    DocxLoader,
+    PDFLoader,
+)
+
+
+def _load_file(path: Path, elements: ElementOptions | None = None) -> list[Document]:
+    suffix = path.suffix.lower()
+    if elements is not None:
+        if elements.images and suffix in IMAGE_MEDIA_TYPES:
+            return ImageLoader(path, elements).load()
+        if elements.parser == "docling" and suffix in DOCLING_SUFFIXES:
+            return DoclingLoader(path, elements).load()
+    loader_cls = LOADERS_BY_SUFFIX.get(suffix, TextLoader)
+    if elements is not None and elements.any and loader_cls in _ELEMENT_LOADERS:
+        element_loader: Callable[..., BaseLoader] = loader_cls
+        return element_loader(path, elements=elements).load()
     return loader_cls(path).load()
+
+
+def supported_suffixes(elements: ElementOptions | None = None) -> set[str]:
+    """File extensions a `DirectoryLoader` with these options reads."""
+    suffixes = set(LOADERS_BY_SUFFIX)
+    if elements is not None and elements.images:
+        suffixes |= set(IMAGE_MEDIA_TYPES)
+    if elements is not None and elements.parser == "docling":
+        suffixes |= set(DOCLING_SUFFIXES)
+    return suffixes
 
 
 class DirectoryLoader(BaseLoader):
@@ -49,30 +80,41 @@ class DirectoryLoader(BaseLoader):
 
     Files inside hidden folders (`.git`, `.venv`, `.rag_index`) and `SKIPPED_DIRS` are left out,
     unless `path` itself points inside one.
+
+    `elements` turns on tables, equations and images as documents of their own (and image
+    files, and Docling for .pdf, .docx, .pptx and .xlsx); see `easyrag.multimodal`.
     """
 
-    def __init__(self, path: str | Path, glob: str = "**/*", skip_errors: bool = True) -> None:
+    def __init__(
+        self,
+        path: str | Path,
+        glob: str = "**/*",
+        skip_errors: bool = True,
+        elements: ElementOptions | None = None,
+    ) -> None:
         self.path = Path(path)
         self.glob = glob
         self.skip_errors = skip_errors
+        self.elements = elements
         self.errors: list[tuple[Path, Exception]] = []
 
     def load(self) -> list[Document]:
         self.errors = []
         if self.path.is_file():
-            return _load_file(self.path)
+            return _load_file(self.path, self.elements)
         if not self.path.is_dir():
             raise FileNotFoundError(f"No such file or directory: {self.path}")
         documents: list[Document] = []
+        suffixes = supported_suffixes(self.elements)
 
         for file in sorted(self._candidates()):
             if (
                 file.is_file()
-                and file.suffix.lower() in LOADERS_BY_SUFFIX
+                and file.suffix.lower() in suffixes
                 and not _skipped(file.relative_to(self.path))
             ):
                 try:
-                    documents.extend(_load_file(file))
+                    documents.extend(_load_file(file, self.elements))
                 except ImportError:
                     raise
                 except Exception as e:
