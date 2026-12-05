@@ -162,3 +162,19 @@ def test_cli_prints_scores_by_modality(
     out = capsys.readouterr().out
     assert "element_hit: 1.000" in out
     assert "by modality" in out and "table" in out
+
+
+def test_recall_counts_every_source_of_a_multi_hop_question(
+    sample_documents: list[Document],
+) -> None:
+    pipeline = NaiveRAGPipeline.from_config(Config(), top_k=1)
+    pipeline.index(sample_documents)
+    sources = [d.metadata["source"] for d in sample_documents[:2]]
+    example = EvalExample(sample_documents[0].content[:40], ["x"], sources)
+
+    (result,) = evaluate(pipeline, [example], generate=False).results
+
+    assert result.scores["hit_rate"] == 1.0
+    assert result.scores["recall"] == 0.5
+    single = EvalExample(sample_documents[0].content[:40], ["x"], sources[:1])
+    assert "recall" not in evaluate(pipeline, [single], generate=False).results[0].scores

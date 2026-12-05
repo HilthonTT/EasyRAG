@@ -12,7 +12,7 @@ from easyrag.evaluation.metrics import normalize_answer
 
 EXAMPLES_DIR = Path(__file__).resolve().parents[2] / "examples"
 # Each set: (folder, minimum number of questions).
-SETS = {"eval": 20, "eval-multimodal": 30}
+SETS = {"eval": 20, "eval-multimodal": 30, "eval-long": 45}
 # Answers to image questions are only in the pictures; figures.json lists what each one shows.
 IMAGE_LINK = re.compile(r"""(?:\]\(|src=")([^)"]+\.png)""")
 

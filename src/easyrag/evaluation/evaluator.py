@@ -12,6 +12,7 @@ from easyrag.evaluation.metrics import (
     contains_answer,
     exact_match,
     hit_rate,
+    recall_at_k,
     reciprocal_rank,
     token_f1,
 )
@@ -218,6 +219,8 @@ def _evaluate_one(
         matched = _match_sources(retrieved, example.sources)
         scores["hit_rate"] = hit_rate(matched, example.sources)
         scores["mrr"] = reciprocal_rank(matched, example.sources)
+        if len(set(example.sources)) > 1:  # multi-hop: were all the needed files found?
+            scores["recall"] = recall_at_k(matched, example.sources)
         if example.modality:
             scores["element_hit"] = element_hit(contexts, example.sources, example.modality)
     if generate and example.answers:

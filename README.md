@@ -60,6 +60,9 @@ uv run easyrag eval data/eval.jsonl     # score retrieval and answers on a quest
 To try evaluation without your own data, use the example benchmark in
 [examples/eval/](examples/eval/README.md):
 `uv run easyrag eval examples/eval/questions.jsonl --docs examples/eval/docs --retrieval-only`.
+It is small and easy; [examples/eval-long/](examples/eval-long/README.md) has long documents and
+multi-hop questions (scored with `recall`: were all the needed files found?), which separate
+chunking and retrieval settings that the small set cannot.
 
 Pipelines (`pipeline.type`): `naive`, `hyde`, `multi_query`, `step_back`, `iterative`, `self_ask`,
 `ircot`, `self_rag` and `agent`. For example,

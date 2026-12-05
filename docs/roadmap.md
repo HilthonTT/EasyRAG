@@ -34,8 +34,10 @@ References:
 - [x] Retrieval with real embeddings (`sentence_transformer`) and the cross-encoder reranker
       recorded: the reranker lifts hit@1 from 0.929 to 0.982
 - [ ] Answer baseline with a real generator (`contains_answer`, `f1`, `--judge`)
-- [ ] Write 20–50 questions about your own documents, with the correct answer and source file,
-      as JSONL in `data/` (`scripts/make_eval_set.py` drafts them)
+- [x] Write 20–50 questions about your own documents, with the correct answer and source file,
+      as JSONL in `data/` (`scripts/make_eval_set.py` drafts them): 32 questions over
+      `data/docs/` in `data/eval.jsonl` (not committed). Retrieval only: hash hybrid hit@1 0.688,
+      MRR@4 0.799; `sentence_transformer` + `cross_encoder` hit@1 0.812, MRR@4 0.891
 - [x] Retrieval and generation are measured separately:
   - Retrieval: did the right chunk come back? (`hit_rate`, `mrr`; `--retrieval-only` skips the LLM)
   - Generation: was the answer correct? (`exact_match`, `contains_answer`, `f1`)
@@ -95,12 +97,16 @@ Each is a new class in `src/easyrag/pipelines/`, registered in `PIPELINES`. Flas
 - [x] **Context compression:** embedding or LLM sentence extraction (`compressor.provider`)
 - [x] **Graph retrieval:** an entity co-occurrence graph fused into hybrid search
       (`retriever.graph`), heuristic or LLM entities
-- [ ] Measure them with real embeddings and a generator. Retrieval-only with hashing embeddings
+- [x] Measure them with real embeddings. Retrieval-only with hashing embeddings
       on the example set (default: hit_rate 1.000, MRR 0.952): `markdown` 0.982 / 0.938, `graph`
       0.982 / 0.914, parent 200 → 1000 0.982 / 0.911, `semantic` 1.000 / 0.932, tokens (120)
-      1.000 / 0.915, MMR 0.3 and Qdrant unchanged. That set has short single-topic files and
-      single-hop questions, so it is near its ceiling; a fair test needs long documents and
-      multi-hop questions
+      1.000 / 0.915, MMR 0.3 and Qdrant unchanged. That set is near its ceiling, so
+      [`examples/eval-long/`](../examples/eval-long/README.md) adds 8 long documents and 58
+      questions (31 multi-hop, scored with `recall`). There, with `sentence_transformer`:
+      `markdown` lifts hit@1 0.879 → 0.948, the reranker + MMR gives the best MRR (0.945) and
+      multi-hop recall (0.839), parent chunks (0.793) and heuristic graph entities hurt
+- [ ] Measure them with a generator: answer quality, and the LLM-powered options (contextual
+      retrieval, LLM reranker, LLM compression, LLM graph entities)
 
 ## 7. Tables, equations and images (after RAG-Anything)
 
