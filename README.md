@@ -125,6 +125,12 @@ multimodal:
 | `multimodal.min_image_size: 32` | Skips images smaller than this many pixels on either side (icons, bullets, rules) |
 | `multimodal.answer_images: 2` | When answering, also shows the generator the pictures of up to this many retrieved image chunks, not only their captions and descriptions, so it can read a value off a chart. The prompt says which passage each image belongs to. Needs a vision-capable `generator`; ignored when the generator cannot read images. Every pipeline uses it for its final answer |
 
+To measure all of this, use the example set in
+[examples/eval-multimodal/](examples/eval-multimodal/README.md): questions answered by tables,
+equations and figures, scored per kind with `element_hit` (did the table itself come back, not
+just its file?). Add `"modality": "table"` (or `equation`, `image`, `text`) to the questions of
+your own set to get the same breakdown.
+
 Sources list element chunks with their kind, e.g. `report.pdf p.3 (table)`, and the prompt labels
 them too. In Python, pass the options to the loader:
 `DirectoryLoader("docs", elements=ElementOptions(tables=True, equations=True))`, or build it from

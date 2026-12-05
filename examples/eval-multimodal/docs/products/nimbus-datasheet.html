@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Nimbus buoy platform datasheet</title></head>
+<body>
+<h1>Nimbus buoy platform datasheet</h1>
+<p>Nimbus is a moored data buoy that carries up to six instruments far from shore and sends
+their data home over a satellite link.</p>
+
+<h2>Power</h2>
+<table>
+  <caption>Nimbus power system</caption>
+  <tr><th>Item</th><th>Value</th></tr>
+  <tr><td>Solar panels</td><td>3 × 85 W</td></tr>
+  <tr><td>Battery bank</td><td>400 Ah lead-carbon</td></tr>
+  <tr><td>Autonomy without sun</td><td>14 days</td></tr>
+  <tr><td>Satellite uplink interval</td><td>30 minutes</td></tr>
+</table>
+
+<p>The power budget assumes an average draw over the whole day, sensors and modem included:</p>
+<math display="block" alttext="E_{\mathrm{day}} = 24\,\mathrm{h} \times 6.5\,\mathrm{W}">
+  <msub><mi>E</mi><mi>day</mi></msub><mo>=</mo><mn>24</mn><mi>h</mi><mo>×</mo><mn>6.5</mn><mi>W</mi>
+</math>
+
+<h2>Winter performance</h2>
+<p>We logged the battery of a buoy moored in the North Sea through a dark, stormy fortnight in
+January 2025. The charge fell for most of the period and recovered once the weather cleared.</p>
+<figure>
+  <img src="../../figures/nimbus-battery.png" alt="Nimbus battery charge over a winter fortnight">
+  <figcaption>Nimbus battery charge over a winter fortnight in the North Sea</figcaption>
+</figure>
+</body>
+</html>

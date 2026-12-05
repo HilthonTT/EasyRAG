@@ -114,5 +114,11 @@ Each is a new class in `src/easyrag/pipelines/`, registered in `PIPELINES`. Flas
       while indexing (`multimodal.describe`, `vision.*`)
 - [x] Show retrieved images to a vision-capable generator when answering, not only their
       descriptions (`multimodal.answer_images`; every pipeline's final answer, streamed too)
-- [ ] An evaluation set with questions answered by tables and figures, to measure all of this
+- [x] An evaluation set with questions answered by tables and figures, to measure all of this:
+      [`examples/eval-multimodal/`](../examples/eval-multimodal/README.md), 36 questions with a
+      `modality` field, scored per kind with `element_hit`. Retrieval baseline recorded: tables
+      are found (0.938 at top 2), equations are not (0.000; bare LaTeX shares no words with the
+      question), images by their captions
+- [ ] Answer baseline on the multimodal set with a vision model, with and without
+      `multimodal.describe` and `answer_images`
 

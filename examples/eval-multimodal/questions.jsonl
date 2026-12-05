@@ -1,0 +1,36 @@
+{"question": "Which product line brought in the most revenue in 2025?", "answers": ["Skua"], "sources": ["reports/annual-report-2025.md"], "modality": "table"}
+{"question": "How much revenue did the Nimbus buoy platform generate in 2025?", "answers": ["3,150", "3150", "3.15 million"], "sources": ["reports/annual-report-2025.md"], "modality": "table"}
+{"question": "What was Tessaly's total revenue in 2025?", "answers": ["11,600", "11600", "11.6 million"], "sources": ["reports/annual-report-2025.md"], "modality": "table"}
+{"question": "Which product line's revenue grew fastest compared with 2024?", "answers": ["Services and calibration", "services"], "sources": ["reports/annual-report-2025.md"], "modality": "table"}
+{"question": "How many employees did the Bergen office have at the end of 2025?", "answers": ["38"], "sources": ["reports/annual-report-2025.md"], "modality": "table"}
+{"question": "Which office had the fewest employees at the end of 2025?", "answers": ["Singapore"], "sources": ["reports/annual-report-2025.md"], "modality": "table"}
+{"question": "What is the accuracy of the Skua's conductivity measurement?", "answers": ["0.0003 S/m", "0.0003"], "sources": ["products/skua-datasheet.md"], "modality": "table"}
+{"question": "How much does a Skua probe weigh in air?", "answers": ["3.4 kg", "3.4 kilograms"], "sources": ["products/skua-datasheet.md"], "modality": "table"}
+{"question": "Over what temperature range does the Skua measure?", "answers": ["-5 to 35", "minus 5 to 35"], "sources": ["products/skua-datasheet.md"], "modality": "table"}
+{"question": "What is the capacity of the Nimbus battery bank?", "answers": ["400 Ah", "400 amp-hours"], "sources": ["products/nimbus-datasheet.html"], "modality": "table"}
+{"question": "How many solar panels does a Nimbus buoy have, and how powerful is each?", "answers": ["3 × 85 W", "three 85 W", "3 x 85 W"], "sources": ["products/nimbus-datasheet.html"], "modality": "table"}
+{"question": "What does quality flag 3 mean?", "answers": ["Suspect"], "sources": ["engineering/data-processing.md"], "modality": "table"}
+{"question": "What is the daily allowance for a business trip to Halifax?", "answers": ["62"], "sources": ["handbook/travel-per-diem.md"], "modality": "table"}
+{"question": "What is the hotel cap per night in Singapore?", "answers": ["210"], "sources": ["handbook/travel-per-diem.md"], "modality": "table"}
+{"question": "How long does a Priority repair take?", "answers": ["7 working days", "seven working days"], "sources": ["operations/service-levels.md"], "modality": "table"}
+{"question": "How much does a Critical repair cost?", "answers": ["1,200 euros", "1200 euros", "1,200"], "sources": ["operations/service-levels.md"], "modality": "table"}
+{"question": "What seawater density does the Skua firmware assume when converting pressure to depth?", "answers": ["1025"], "sources": ["products/skua-datasheet.md"], "modality": "equation"}
+{"question": "By how much per day is the Skua's temperature reading corrected for drift?", "answers": ["0.0021"], "sources": ["products/skua-datasheet.md"], "modality": "equation"}
+{"question": "What average power draw does the Nimbus power budget assume?", "answers": ["6.5 W", "6.5 watts", "6.5"], "sources": ["products/nimbus-datasheet.html"], "modality": "equation"}
+{"question": "Which conductivity of standard seawater is used to compute the conductivity ratio?", "answers": ["42.914"], "sources": ["engineering/data-processing.md"], "modality": "equation"}
+{"question": "What constant multiplies the square root of m0 in the significant wave height formula?", "answers": ["4.004"], "sources": ["engineering/data-processing.md"], "modality": "equation"}
+{"question": "How many median absolute deviations from the median make a reading a spike?", "answers": ["3.5"], "sources": ["engineering/data-processing.md"], "modality": "equation"}
+{"question": "How many instrument orders were received in the third quarter of 2025?", "answers": ["231"], "sources": ["reports/annual-report-2025.md"], "modality": "image"}
+{"question": "Which quarter of 2025 had the most instrument orders?", "answers": ["Q3", "third quarter"], "sources": ["reports/annual-report-2025.md"], "modality": "image"}
+{"question": "Which pin of the Skua connector carries 12 V power?", "answers": ["pin 2", "2"], "sources": ["products/skua-datasheet.md"], "modality": "image"}
+{"question": "Which pins of the Skua connector carry the RS-485 signals?", "answers": ["3 and 4", "pins 3 and 4"], "sources": ["products/skua-datasheet.md"], "modality": "image"}
+{"question": "On which day of the winter fortnight was the Nimbus battery charge lowest?", "answers": ["day 11", "11"], "sources": ["products/nimbus-datasheet.html"], "modality": "image"}
+{"question": "What was the lowest Nimbus battery charge during the winter fortnight?", "answers": ["38%", "38 percent", "38"], "sources": ["products/nimbus-datasheet.html"], "modality": "image"}
+{"question": "Which data processing stage comes right after despiking?", "answers": ["Calibrate", "calibration"], "sources": ["engineering/data-processing.md"], "modality": "image"}
+{"question": "What share of warranty returns in 2025 came from the Americas?", "answers": ["31%", "31 percent"], "sources": ["operations/service-levels.md"], "modality": "image"}
+{"question": "Who wrote the foreword of the 2025 annual report?", "answers": ["Priya Raman"], "sources": ["reports/annual-report-2025.md"], "modality": "text"}
+{"question": "Where is every Skua probe calibrated before it ships?", "answers": ["Rotterdam"], "sources": ["products/skua-datasheet.md"], "modality": "text"}
+{"question": "Who must approve spending above the travel allowance?", "answers": ["department head"], "sources": ["handbook/travel-per-diem.md"], "modality": "text"}
+{"question": "How are Critical repairs sent back to the customer?", "answers": ["by courier", "courier"], "sources": ["operations/service-levels.md"], "modality": "text"}
+{"question": "In what file format are processed data published?", "answers": ["NetCDF"], "sources": ["engineering/data-processing.md"], "modality": "text"}
+{"question": "Why is the first quarter always slow for orders?", "answers": ["research cruises are planned in winter", "planned in winter"], "sources": ["reports/annual-report-2025.md"], "modality": "text"}

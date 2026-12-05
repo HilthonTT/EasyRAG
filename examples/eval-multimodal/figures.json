@@ -1,0 +1,93 @@
+{
+  "figures/quarterly-orders.png": {
+    "orders": {
+      "Q1": 142,
+      "Q2": 188,
+      "Q3": 231,
+      "Q4": 175
+    },
+    "text": [
+      "Q1 142",
+      "Q2 188",
+      "Q3 231",
+      "Q4 175"
+    ]
+  },
+  "figures/skua-connector.png": {
+    "pins": {
+      "1": "GND",
+      "2": "12 V",
+      "3": "RS-485 A",
+      "4": "RS-485 B",
+      "5": "USB D+",
+      "6": "USB D-"
+    },
+    "text": [
+      "pin 1 GND",
+      "pin 2 12 V",
+      "pin 3 RS-485 A",
+      "pin 4 RS-485 B",
+      "pin 5 USB D+",
+      "pin 6 USB D-",
+      "pins 3 and 4"
+    ]
+  },
+  "figures/nimbus-battery.png": {
+    "charge_percent": [
+      96,
+      91,
+      85,
+      80,
+      74,
+      69,
+      63,
+      58,
+      51,
+      44,
+      38,
+      47,
+      62,
+      79
+    ],
+    "text": [
+      "day 1 96%",
+      "day 2 91%",
+      "day 3 85%",
+      "day 4 80%",
+      "day 5 74%",
+      "day 6 69%",
+      "day 7 63%",
+      "day 8 58%",
+      "day 9 51%",
+      "day 10 44%",
+      "day 11 38%",
+      "day 12 47%",
+      "day 13 62%",
+      "day 14 79%"
+    ]
+  },
+  "figures/processing-pipeline.png": {
+    "stages": [
+      "Ingest",
+      "Despike",
+      "Calibrate",
+      "Flag",
+      "Publish"
+    ],
+    "text": [
+      "Ingest then Despike then Calibrate then Flag then Publish"
+    ]
+  },
+  "figures/returns-by-region.png": {
+    "share_percent": {
+      "Europe": 46,
+      "Americas": 31,
+      "Asia-Pacific": 23
+    },
+    "text": [
+      "Europe 46%",
+      "Americas 31%",
+      "Asia-Pacific 23%"
+    ]
+  }
+}
