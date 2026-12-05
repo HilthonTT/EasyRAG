@@ -147,6 +147,8 @@ def _main(argv: list[str] | None) -> None:
         for name, value in report.summary.items():
             print(f"{name:>16}: {value:.3f}")
         print(f"{'questions':>16}: {len(report.results)}")
+        if by_modality := report.summary_by_modality():
+            _print_by_modality(by_modality)
         if not args.retrieval_only or report.usage.calls:  # hyde searches with generated text
             _print_usage("generation", report.usage)
             if judge is not None:
@@ -155,6 +157,19 @@ def _main(argv: list[str] | None) -> None:
             Path(args.output).parent.mkdir(parents=True, exist_ok=True)
             Path(args.output).write_text(json.dumps(report.to_dict(), indent=2), encoding="utf-8")
             print(f"Per-question results -> {args.output}")
+
+
+def _print_by_modality(by_modality: dict[str, dict[str, float]]) -> None:
+    """One row per kind of answer (table, image, ...), one column per metric."""
+    metrics = [m for m in next(iter(by_modality.values())) if m != "questions"]
+    for scores in by_modality.values():
+        metrics += [m for m in scores if m not in metrics and m != "questions"]
+    width = max(len(m) for m in metrics)
+    print()
+    print(f"{'by modality':>16}  " + "  ".join(f"{m:>{width}}" for m in metrics) + "  n")
+    for modality, scores in by_modality.items():
+        cells = [f"{scores[m]:>{width}.3f}" if m in scores else " " * width for m in metrics]
+        print(f"{modality:>16}  " + "  ".join(cells) + f"  {int(scores['questions'])}")
 
 
 def _print_usage(label: str, usage: Usage) -> None:

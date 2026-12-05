@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from easyrag import Config, Document, NaiveRAGPipeline
@@ -95,3 +97,68 @@ def test_retrieval_only_rejects_multistep_pipelines(sample_documents: list[Docum
     pipeline.index(sample_documents)
     with pytest.raises(ValueError, match="retrieves based on generated text"):
         evaluate(pipeline, [EvalExample("q", sources=["france.txt"])], generate=False)
+
+
+def _element_pipeline() -> NaiveRAGPipeline:
+    from easyrag.multimodal import ElementCollector
+
+    collector = ElementCollector({"source": "docs/offices.md"})
+    collector.table("| City | Staff |\n| --- | --- |\n| Ghent | 120 |", "Staff per office")
+    pipeline = NaiveRAGPipeline.from_config(Config(), top_k=1)
+    pipeline.index([Document("Our offices are listed in a table.", {"source": "docs/offices.md"})])
+    pipeline.index(collector.documents)
+    return pipeline
+
+
+def test_element_hit_needs_a_chunk_of_the_right_kind() -> None:
+    pipeline = _element_pipeline()
+    examples = [
+        EvalExample("staff per office Ghent", ["120"], ["offices.md"], modality="table"),
+        EvalExample("our offices are listed", ["table"], ["offices.md"], modality="text"),
+        EvalExample("staff per office Ghent", ["120"], ["offices.md"], modality="image"),
+        EvalExample("staff per office Ghent", ["120"], ["offices.md"]),
+    ]
+
+    report = evaluate(pipeline, examples, generate=False)
+
+    assert [r.scores.get("element_hit") for r in report.results] == [1.0, 1.0, 0.0, None]
+    assert all(r.scores["hit_rate"] == 1.0 for r in report.results)
+    by = report.summary_by_modality()
+    assert list(by) == ["image", "table", "text"]
+    assert by["table"] == {"hit_rate": 1.0, "mrr": 1.0, "element_hit": 1.0, "questions": 1.0}
+    assert report.to_dict()["by_modality"] == by
+    assert report.to_dict()["results"][0]["modality"] == "table"
+
+
+def test_load_examples_reads_and_checks_modality(tmp_path: Path) -> None:
+    from easyrag.evaluation import load_examples
+
+    path = tmp_path / "q.jsonl"
+    path.write_text('{"question": "q", "modality": "equation"}\n{"question": "r"}\n')
+    assert [e.modality for e in load_examples(path)] == ["equation", ""]
+    path.write_text('{"question": "q", "modality": "chart"}\n')
+    with pytest.raises(ValueError, match="line 1.*modality"):
+        load_examples(path)
+
+
+def test_cli_prints_scores_by_modality(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from easyrag.cli import main
+
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "offices.md").write_text(
+        "# Offices\n\nTable 1: Staff\n\n| City | Staff |\n| --- | --- |\n| Ghent | 120 |\n"
+    )
+    questions = tmp_path / "q.jsonl"
+    questions.write_text(
+        '{"question": "staff in Ghent", "answers": ["120"], "sources": ["offices.md"],'
+        ' "modality": "table"}\n'
+    )
+    monkeypatch.setenv("EASYRAG_MULTIMODAL_TABLES", "true")
+    main(["eval", str(questions), "--docs", str(docs), "--retrieval-only"])
+
+    out = capsys.readouterr().out
+    assert "element_hit: 1.000" in out
+    assert "by modality" in out and "table" in out

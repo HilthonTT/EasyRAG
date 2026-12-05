@@ -16,8 +16,10 @@ from easyrag.evaluation.metrics import (
     token_f1,
 )
 from easyrag.generators.base import Usage, map_in_context, track_usage
+from easyrag.multimodal import MODALITIES, MODALITY_KEY
 from easyrag.pipelines.base import BasePipeline
 from easyrag.prompts import format_context
+from easyrag.schema import RetrievedChunk
 
 
 @dataclass
@@ -25,6 +27,9 @@ class EvalExample:
     question: str
     answers: list[str] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)
+    # Where the answer is: "table", "equation", "image" (an element chunk; see
+    # `easyrag.multimodal`) or "text". Optional; enables `element_hit` and the per-kind summary.
+    modality: str = ""
 
 
 @dataclass
@@ -61,9 +66,22 @@ class EvalReport:
                 totals.setdefault(k, []).append(v)
         return {k: sum(vs) / len(vs) for k, vs in totals.items()}
 
+    def summary_by_modality(self) -> dict[str, dict[str, float]]:
+        """`summary` for each `modality` the examples name ("table", "image", ...), with the
+        number of questions under "questions". Empty when no example names one."""
+        groups: dict[str, list[EvalResult]] = {}
+        for r in self.results:
+            if r.example.modality:
+                groups.setdefault(r.example.modality, []).append(r)
+        return {
+            modality: {**EvalReport(results).summary, "questions": float(len(results))}
+            for modality, results in sorted(groups.items())
+        }
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "summary": self.summary,
+            **({"by_modality": by} if (by := self.summary_by_modality()) else {}),
             "usage": {"generation": asdict(self.usage), "judge": asdict(self.judge_usage)},
             "results": [
                 {
@@ -71,6 +89,7 @@ class EvalReport:
                     "answer": r.answer,
                     "expected": r.example.answers,
                     "expected_sources": r.example.sources,
+                    **({"modality": r.example.modality} if r.example.modality else {}),
                     "retrieved_sources": r.retrieved_sources,
                     "scores": r.scores,
                     "judge_reasons": r.judge_reasons,
@@ -99,6 +118,11 @@ def load_examples(path: str | Path) -> list[EvalExample]:
                 answers, sources = data.get("answers", []), data.get("sources", [])
                 if not isinstance(answers, list) or not isinstance(sources, list):
                     raise ValueError('"answers" and "sources" must be lists')
+                modality = data.get("modality", "")
+                if modality not in ("", "text", *MODALITIES):
+                    raise ValueError(
+                        f'"modality" must be text, {", ".join(MODALITIES)}; got {modality!r}'
+                    )
             except ValueError as e:  # json.JSONDecodeError is a ValueError too
                 raise ValueError(f"{path}, line {number}: {e}") from None
             examples.append(
@@ -106,6 +130,7 @@ def load_examples(path: str | Path) -> list[EvalExample]:
                     question=question,
                     answers=[str(a) for a in answers],
                     sources=[str(s) for s in sources],
+                    modality=modality,
                 )
             )
     return examples
@@ -127,6 +152,19 @@ def _match_sources(retrieved: list[str], expected: list[str]) -> list[str]:
     """Replace each retrieved source by the expected source it matches, so the id-based metrics
     can compare the two lists directly."""
     return [next((e for e in expected if source_matches(r, e)), r) for r in retrieved]
+
+
+def element_hit(contexts: list[RetrievedChunk], sources: list[str], modality: str) -> float:
+    """1.0 if a retrieved chunk from one of `sources` is of `modality` ("text" = a chunk that is
+    not a table, equation or image), else 0.0. Stricter than `hit_rate`: finding the right file
+    through its prose does not count when the answer is in its table."""
+    for result in contexts:
+        kind = result.chunk.metadata.get(MODALITY_KEY) or "text"
+        if kind == modality and any(
+            source_matches(Path(result.chunk.source).as_posix(), s) for s in sources
+        ):
+            return 1.0
+    return 0.0
 
 
 def evaluate(
@@ -180,6 +218,8 @@ def _evaluate_one(
         matched = _match_sources(retrieved, example.sources)
         scores["hit_rate"] = hit_rate(matched, example.sources)
         scores["mrr"] = reciprocal_rank(matched, example.sources)
+        if example.modality:
+            scores["element_hit"] = element_hit(contexts, example.sources, example.modality)
     if generate and example.answers:
         scores["exact_match"] = exact_match(answer, example.answers)
         scores["contains_answer"] = contains_answer(answer, example.answers)
