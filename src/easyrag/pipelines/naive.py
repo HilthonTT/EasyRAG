@@ -20,4 +20,4 @@ class NaiveRAGPipeline(BasePipeline):
 
     def stream_answer(self, question: str, contexts: list[RetrievedChunk]) -> Iterator[str]:
         prompt = build_rag_prompt(question, contexts, self.prompt_template)
-        return self.generator.stream(prompt, system=self.system_prompt)
+        return self.stream_generated_answer(prompt, contexts)

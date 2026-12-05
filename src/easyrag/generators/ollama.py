@@ -96,7 +96,14 @@ class OllamaGenerator(BaseGenerator):
         return str(data["message"]["content"])
 
     def stream(self, prompt: str, system: str | None = None) -> Iterator[str]:
-        response = self._with_retries(lambda: self._request(prompt, system, stream=True))
+        return self.stream_with_images(prompt, (), system)
+
+    def stream_with_images(
+        self, prompt: str, images: Sequence[ImageInput], system: str | None = None
+    ) -> Iterator[str]:
+        response = self._with_retries(
+            lambda: self._request(prompt, system, stream=True, images=images)
+        )
         with response:
             final: dict[str, Any] = {}
             for line in response:

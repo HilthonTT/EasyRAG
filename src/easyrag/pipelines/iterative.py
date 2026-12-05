@@ -37,7 +37,7 @@ class IterativeRAGPipeline(BasePipeline):
             )
             contexts = self.retrieve(query, question)
             prompt = build_rag_prompt(question, contexts, self.prompt_template)
-            answer = self.generator.generate(prompt, system=self.system_prompt)
+            answer = self.generate_answer(prompt, contexts)
             history.append({"query": query, "answer": answer})
         return RAGResponse(
             question=question, answer=answer, contexts=contexts, metadata={"iterations": history}

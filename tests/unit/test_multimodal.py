@@ -602,3 +602,128 @@ def test_an_edited_image_file_is_a_new_element(tmp_path: Path) -> None:
 
     assert before.content == after.content
     assert before.id != after.id
+
+
+def _image_pipeline(tmp_path: Path, generator: BaseGenerator, answer_images: int) -> Any:
+    image_path = tmp_path / "org.png"
+    image_path.write_bytes(_png())
+    collector = ElementCollector({"source": "org.md"})
+    collector.image(image_path, "Org chart of the four teams")
+    pipeline = NaiveRAGPipeline(
+        retriever=BM25Retriever(), generator=generator, top_k=2, answer_images=answer_images
+    )
+    pipeline.index([Document("The teams report to the CTO.", {"source": "org.md"})])
+    pipeline.index(collector.documents)
+    return pipeline
+
+
+def test_retrieved_images_are_shown_to_the_generator(tmp_path: Path) -> None:
+    generator = _Recorder()
+    pipeline = _image_pipeline(tmp_path, generator, answer_images=2)
+
+    response = pipeline.run("org chart of the teams")
+
+    numbers = [i for i, r in enumerate(response.contexts, 1) if r.chunk.metadata.get(MODALITY_KEY)]
+    assert generator.images == [[("image/png", _png())]]
+    assert generator.prompts[0].startswith(f"The attached image is passage [{numbers[0]}]")
+    assert response.answer == "An org chart of four teams."
+
+
+@pytest.mark.parametrize(("answer_images", "vision"), [(0, True), (2, False)])
+def test_images_stay_text_when_off_or_the_model_cannot_see(
+    tmp_path: Path, answer_images: int, vision: bool
+) -> None:
+    generator = _Recorder(vision)
+    pipeline = _image_pipeline(tmp_path, generator, answer_images)
+
+    pipeline.run("org chart of the teams")
+
+    assert generator.images == []
+    assert "Image 1: Org chart" in generator.prompts[0]
+
+
+def test_answer_images_are_capped_and_missing_files_skipped(tmp_path: Path) -> None:
+    collector = ElementCollector({"source": "a.md"})
+    for name in ("one", "two", "three"):
+        (tmp_path / f"{name}.png").write_bytes(_png())
+        collector.image(tmp_path / f"{name}.png", f"chart {name}")
+    collector.image(tmp_path / "gone.png", "chart gone")  # never written
+    pipeline = NaiveRAGPipeline(
+        retriever=BM25Retriever(), generator=_Recorder(), top_k=4, answer_images=2
+    )
+    pipeline.index(collector.documents)
+    contexts = pipeline.retrieve("chart")
+
+    images, numbers = pipeline.images_for(contexts)
+
+    assert len(images) == 2
+    assert all(Path(str(contexts[n - 1].chunk.metadata[IMAGE_PATH_KEY])).exists() for n in numbers)
+
+
+def test_streamed_answer_with_images_is_cached_by_image(tmp_path: Path) -> None:
+    inner = _Recorder()
+    cached = CachedGenerator(inner, tmp_path / "llm.sqlite")
+
+    first = "".join(cached.stream_with_images("describe", [("image/png", _png())]))
+    again = cached.generate_with_images("describe", [("image/png", _png())])
+    "".join(cached.stream_with_images("describe", [("image/png", _png(80, 80))]))
+
+    assert first == again == "An org chart of four teams."
+    assert len(inner.images) == 2
+
+
+def test_answer_images_comes_from_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    config = Config()
+    config.multimodal.answer_images = 3
+    assert build_components(config)["answer_images"] == 3
+    config.multimodal.answer_images = -1
+    with pytest.raises(ValueError):
+        config.validate()
+
+
+def test_providers_stream_images(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+    import types
+
+    calls: list[dict[str, Any]] = []
+
+    class _Stream:
+        text_stream = iter(["o", "k"])
+
+        def __enter__(self) -> _Stream:
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def get_final_message(self) -> Any:
+            return types.SimpleNamespace(
+                usage=types.SimpleNamespace(input_tokens=1, output_tokens=1),
+                stop_reason="end_turn",
+            )
+
+    def stream(**kwargs: Any) -> _Stream:
+        calls.append(kwargs)
+        return _Stream()
+
+    def create(**kwargs: Any) -> list[Any]:
+        calls.append(kwargs)
+        delta = types.SimpleNamespace(delta=types.SimpleNamespace(content="ok"))
+        return [types.SimpleNamespace(choices=[delta], usage=None)]
+
+    client = types.SimpleNamespace(
+        beta=types.SimpleNamespace(messages=types.SimpleNamespace(stream=stream)),
+        chat=types.SimpleNamespace(completions=types.SimpleNamespace(create=create)),
+    )
+    module = types.SimpleNamespace(Anthropic=lambda **_: client, OpenAI=lambda **_: client)
+    monkeypatch.setitem(sys.modules, "anthropic", module)
+    monkeypatch.setitem(sys.modules, "openai", module)
+    from easyrag.generators.anthropic import AnthropicGenerator
+    from easyrag.generators.openai import OpenAIGenerator
+
+    image = [("image/png", b"\x01")]
+    assert "".join(AnthropicGenerator().stream_with_images("what?", image)) == "ok"
+    assert "".join(OpenAIGenerator().stream_with_images("what?", image)) == "ok"
+
+    assert calls[0]["messages"][0]["content"][0]["source"]["data"] == "AQ=="
+    assert calls[1]["messages"][0]["content"][1]["image_url"]["url"].endswith("AQ==")

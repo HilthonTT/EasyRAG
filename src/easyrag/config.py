@@ -107,6 +107,7 @@ class MultimodalConfig:
     parser: str = "builtin"  # builtin | docling (PDF tables, equations, figures; .pptx, .xlsx)
     media_dir: str = ""  # images found inside documents; empty = <pipeline.index_dir>/media
     min_image_size: int = 32  # skip images smaller than this (pixels) on either side
+    answer_images: int = 0  # show up to this many retrieved images to the generator; 0 = off
 
 
 @dataclass
@@ -284,6 +285,7 @@ _MINIMUMS: dict[tuple[str, str], int] = {
     ("vision", "max_tokens"): 1,
     ("vision", "max_retries"): 0,
     ("multimodal", "min_image_size"): 1,
+    ("multimodal", "answer_images"): 0,
     ("pipeline", "max_iterations"): 1,
     ("pipeline", "num_queries"): 0,
     ("pipeline", "chat_history"): 0,

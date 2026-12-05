@@ -84,6 +84,7 @@ multimodal: # tables, equations and images as chunks of their own (RAG-Anything 
   parser: builtin # builtin | docling (uv sync --extra docling): PDF tables, equations and figures; .pptx, .xlsx
   media_dir: "" # where images found inside documents go; empty = <pipeline.index_dir>/media
   min_image_size: 32 # skip images smaller than this many pixels on either side (icons, rules)
+  answer_images: 0 # show up to this many retrieved images to the generator when answering (needs a vision model); 0 = text only
 
 vision: # describes images for multimodal.describe
   provider: "" # empty = same as generator; anthropic | openai | ollama (a vision model, e.g. llava)

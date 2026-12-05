@@ -56,7 +56,7 @@ class SelfAskPipeline(BasePipeline):
             results = self.retrieve(follow_up, question)
             contexts = merge_contexts(contexts, results)
             prompt = build_rag_prompt(follow_up, results, self.prompt_template)
-            answer = " ".join(self.generator.generate(prompt, system=self.system_prompt).split())
+            answer = " ".join(self.generate_answer(prompt, results).split())
 
             if not steps:
                 scratchpad += " Yes."
@@ -72,7 +72,7 @@ class SelfAskPipeline(BasePipeline):
             prompt = REASONING_ANSWER_PROMPT.format(
                 context=format_context(contexts), question=question, reasoning=reasoning or "(none)"
             )
-            final_answer = self.generator.generate(prompt, system=self.system_prompt)
+            final_answer = self.generate_answer(prompt, contexts)
 
         return RAGResponse(
             question=question, answer=final_answer, contexts=contexts, metadata={"steps": steps}

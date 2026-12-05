@@ -123,6 +123,7 @@ multimodal:
 | `vision.provider` | The model that looks at images; empty uses `generator`. Anthropic and OpenAI models read images; with Ollama, pick a vision model (`vision.provider: ollama`, `vision.model: llava`) |
 | `multimodal.parser: docling` | Reads `.pdf`, `.docx`, `.pptx` and `.xlsx` with [Docling](https://github.com/docling-project/docling) (`uv sync --extra docling`; it downloads its models on first use): PDF tables with their structure, equations as LaTeX and figures with captions, which pypdf cannot find. The built-in PDF loader only extracts the pictures (`--extra images`) |
 | `multimodal.min_image_size: 32` | Skips images smaller than this many pixels on either side (icons, bullets, rules) |
+| `multimodal.answer_images: 2` | When answering, also shows the generator the pictures of up to this many retrieved image chunks, not only their captions and descriptions, so it can read a value off a chart. The prompt says which passage each image belongs to. Needs a vision-capable `generator`; ignored when the generator cannot read images. Every pipeline uses it for its final answer |
 
 Sources list element chunks with their kind, e.g. `report.pdf p.3 (table)`, and the prompt labels
 them too. In Python, pass the options to the loader:

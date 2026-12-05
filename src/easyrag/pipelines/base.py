@@ -12,7 +12,8 @@ from easyrag.compressors import BaseCompressor
 from easyrag.config import Config
 from easyrag.enrichers import BaseEnricher
 from easyrag.filters import MetadataFilter
-from easyrag.generators.base import BaseGenerator, map_in_context
+from easyrag.generators.base import BaseGenerator, ImageInput, map_in_context
+from easyrag.multimodal import IMAGE, IMAGE_PATH_KEY, MODALITY_KEY, read_image
 from easyrag.prompts import DEFAULT_RAG_PROMPT, SYSTEM_PROMPT
 from easyrag.raptor import RaptorSummarizer, is_summary
 from easyrag.rerankers.base import BaseReranker
@@ -54,6 +55,7 @@ class BasePipeline(ABC):
         enrichers: list[BaseEnricher] | None = None,
         compressor: BaseCompressor | None = None,
         summarizer: RaptorSummarizer | None = None,
+        answer_images: int = 0,
     ) -> None:
         self.retriever = retriever
         self.generator = generator
@@ -73,6 +75,9 @@ class BasePipeline(ABC):
         self.compressor = compressor
         # Builds RAPTOR summary chunks per source while indexing; see `easyrag.raptor`.
         self.summarizer = summarizer
+        # Show up to this many retrieved image chunks to the generator itself when answering
+        # (it must be a vision model), not only their captions and descriptions; 0 = off.
+        self.answer_images = answer_images
         self.chunks: list[Chunk] = []
 
     @classmethod
@@ -217,6 +222,44 @@ class BasePipeline(ABC):
             self.retriever.add_chunks(summaries)
             self.chunks.extend(summaries)
 
+    def images_for(self, contexts: list[RetrievedChunk]) -> tuple[list[ImageInput], list[int]]:
+        """The images of the image chunks among `contexts` (at most `answer_images`), and their
+        passage numbers (1-based, as in the prompt). Empty when `answer_images` is 0, the
+        generator cannot read images, or no image file can be read."""
+        if self.answer_images <= 0 or not self.generator.supports_images:
+            return [], []
+        images: list[ImageInput] = []
+        numbers: list[int] = []
+        for number, result in enumerate(contexts, start=1):
+            if result.chunk.metadata.get(MODALITY_KEY) != IMAGE:
+                continue
+            image = read_image(str(result.chunk.metadata.get(IMAGE_PATH_KEY, "")))
+            if image is not None:
+                images.append(image)
+                numbers.append(number)
+                if len(images) >= self.answer_images:
+                    break
+        return images, numbers
+
+    def generate_answer(self, prompt: str, contexts: list[RetrievedChunk]) -> str:
+        """The generator's answer to `prompt`, which was built from `contexts`: with the
+        contexts' images attached when `answer_images` is on (see `images_for`)."""
+        images, numbers = self.images_for(contexts)
+        if not images:
+            return self.generator.generate(prompt, system=self.system_prompt)
+        return self.generator.generate_with_images(
+            _image_note(numbers) + prompt, images, system=self.system_prompt
+        )
+
+    def stream_generated_answer(self, prompt: str, contexts: list[RetrievedChunk]) -> Iterator[str]:
+        """`generate_answer`, streamed."""
+        images, numbers = self.images_for(contexts)
+        if not images:
+            return self.generator.stream(prompt, system=self.system_prompt)
+        return self.generator.stream_with_images(
+            _image_note(numbers) + prompt, images, system=self.system_prompt
+        )
+
     def retrieve(self, query: str, question: str | None = None) -> list[RetrievedChunk]:
         """Search with `query`; rerank against `question` (default `query`).
 
@@ -356,6 +399,13 @@ def merge_contexts(
         if r.chunk.id not in best or r.score > best[r.chunk.id].score:
             best[r.chunk.id] = r
     return sorted(best.values(), key=lambda r: -r.score)
+
+
+def _image_note(numbers: list[int]) -> str:
+    """Tells the model which passages the attached images belong to."""
+    passages = ", ".join(f"[{n}]" for n in numbers)
+    noun = "image is passage" if len(numbers) == 1 else "images are passages"
+    return f"The attached {noun} {passages}, in that order.\n\n"
 
 
 def _group_key(chunk: Chunk) -> str:

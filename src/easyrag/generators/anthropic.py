@@ -83,7 +83,12 @@ class AnthropicGenerator(BaseGenerator):
         return "".join(b.text for b in response.content if b.type == "text")
 
     def stream(self, prompt: str, system: str | None = None) -> Iterator[str]:
-        with self.client.beta.messages.stream(**self._params(prompt, system)) as stream:
+        return self.stream_with_images(prompt, (), system)
+
+    def stream_with_images(
+        self, prompt: str, images: Sequence[ImageInput], system: str | None = None
+    ) -> Iterator[str]:
+        with self.client.beta.messages.stream(**self._params(prompt, system, images)) as stream:
             yield from stream.text_stream
             final = stream.get_final_message()
             self._record_usage(final.usage)

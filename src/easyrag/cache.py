@@ -156,13 +156,16 @@ class CachedGenerator(BaseGenerator):
     def supports_images(self) -> bool:
         return self.generator.supports_images
 
+    def _image_key(self, prompt: str, images: Sequence[ImageInput], system: str | None) -> str:
+        digests = [f"{t}:{hashlib.sha256(d).hexdigest()}" for t, d in images]
+        return cache_key(self.name, system, prompt, *digests)
+
     def generate_with_images(
         self, prompt: str, images: Sequence[ImageInput], system: str | None = None
     ) -> str:
         if not images:
             return self.generate(prompt, system)
-        digests = [f"{t}:{hashlib.sha256(d).hexdigest()}" for t, d in images]
-        key = cache_key(self.name, system, prompt, *digests)
+        key = self._image_key(prompt, images, system)
         cached = self.cache.get(key)
         if cached is not None:
             self.hits += 1
@@ -184,7 +187,13 @@ class CachedGenerator(BaseGenerator):
         return answer
 
     def stream(self, prompt: str, system: str | None = None) -> Iterator[str]:
-        key = self._key(prompt, system)
+        return self.stream_with_images(prompt, (), system)
+
+    def stream_with_images(
+        self, prompt: str, images: Sequence[ImageInput], system: str | None = None
+    ) -> Iterator[str]:
+        # The same keys as generate / generate_with_images, so either call can replay the other
+        key = self._image_key(prompt, images, system) if images else self._key(prompt, system)
         cached = self.cache.get(key)
         if cached is not None:
             self.hits += 1
@@ -192,7 +201,7 @@ class CachedGenerator(BaseGenerator):
             return
         self.misses += 1
         pieces = []
-        for piece in self.generator.stream(prompt, system):
+        for piece in self.generator.stream_with_images(prompt, images, system):
             pieces.append(piece)
             yield piece
         # Only reached when the stream completed: an interrupted answer is not cached.

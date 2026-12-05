@@ -94,6 +94,15 @@ class BaseGenerator(ABC):
         """Return the model's completion for `prompt`, with `images` shown before it."""
         raise NotImplementedError(f"{type(self).__name__} cannot read images")
 
+    def stream_with_images(
+        self, prompt: str, images: Sequence[ImageInput], system: str | None = None
+    ) -> Iterator[str]:
+        """`stream`, with `images` shown before the prompt. Defaults to one piece."""
+        if not images:
+            yield from self.stream(prompt, system)
+            return
+        yield self.generate_with_images(prompt, images, system)
+
     @property
     def name(self) -> str:
         """Identifies the model and the settings that change its output (used as a cache key)."""

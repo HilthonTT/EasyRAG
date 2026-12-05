@@ -375,6 +375,7 @@ def build_components(config: Config) -> dict[str, Any]:
         "enrichers": build_enrichers(config, generator, build_vision(config, generator)),
         "compressor": build_compressor(config.compressor, embeddings, generator),
         "summarizer": build_summarizer(config, embeddings, generator),
+        "answer_images": config.multimodal.answer_images,
     }
 
 

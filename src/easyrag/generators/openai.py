@@ -73,9 +73,14 @@ class OpenAIGenerator(BaseGenerator):
         return response.choices[0].message.content or ""
 
     def stream(self, prompt: str, system: str | None = None) -> Iterator[str]:
+        return self.stream_with_images(prompt, (), system)
+
+    def stream_with_images(
+        self, prompt: str, images: Sequence[ImageInput], system: str | None = None
+    ) -> Iterator[str]:
         stream = self.client.chat.completions.create(
             model=self.model,
-            messages=self._messages(prompt, system),
+            messages=self._messages(prompt, system, images),
             **self._limit(),
             stream=True,
             stream_options={"include_usage": True},

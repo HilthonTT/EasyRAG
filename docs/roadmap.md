@@ -112,7 +112,7 @@ Each is a new class in `src/easyrag/pipelines/`, registered in `PIPELINES`. Flas
       (`multimodal.parser: docling`)
 - [x] **Descriptions:** an LLM describes each table and equation and a vision model each image
       while indexing (`multimodal.describe`, `vision.*`)
-- [ ] Show retrieved images to a vision-capable generator when answering, not only their
-      descriptions
+- [x] Show retrieved images to a vision-capable generator when answering, not only their
+      descriptions (`multimodal.answer_images`; every pipeline's final answer, streamed too)
 - [ ] An evaluation set with questions answered by tables and figures, to measure all of this
 

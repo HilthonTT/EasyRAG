@@ -94,7 +94,7 @@ class SelfRAGPipeline(BasePipeline):
 
     def _generate(self, question: str, contexts: list[RetrievedChunk]) -> str:
         prompt = build_rag_prompt(question, contexts, self.prompt_template)
-        return self.generator.generate(prompt, system=self.system_prompt)
+        return self.generate_answer(prompt, contexts)
 
     def needs_retrieval(self, question: str) -> bool:
         raw = self.generator.generate(question, system=SELF_RAG_RETRIEVE_SYSTEM_PROMPT)

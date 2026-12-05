@@ -79,7 +79,7 @@ class AgentPipeline(BasePipeline):
             prompt = REASONING_ANSWER_PROMPT.format(
                 context=format_context(contexts), question=question, reasoning=reasoning or "(none)"
             )
-            answer = self.generator.generate(prompt, system=self.system_prompt)
+            answer = self.generate_answer(prompt, contexts)
 
         return RAGResponse(
             question=question, answer=answer, contexts=contexts, metadata={"steps": steps}

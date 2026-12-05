@@ -65,7 +65,7 @@ class IRCOTPipeline(BasePipeline):
                 question=question,
                 reasoning="\n".join(thoughts) or "(none)",
             )
-            answer = self.generator.generate(prompt, system=self.system_prompt)
+            answer = self.generate_answer(prompt, contexts)
 
         return RAGResponse(
             question=question, answer=answer, contexts=contexts, metadata={"thoughts": thoughts}

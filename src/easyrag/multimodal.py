@@ -401,6 +401,20 @@ def image_media_type(path: str | Path) -> str | None:
     return IMAGE_MEDIA_TYPES.get(Path(path).suffix.lower())
 
 
+def read_image(path: str | Path) -> tuple[str, bytes] | None:
+    """`(media type, bytes)` of an image file for a vision model; None if the file is missing,
+    not a supported format or larger than `MAX_IMAGE_BYTES`."""
+    media_type = image_media_type(path) if str(path) else None
+    if media_type is None:
+        return None
+    try:
+        if Path(path).stat().st_size > MAX_IMAGE_BYTES:
+            return None
+        return media_type, Path(path).read_bytes()
+    except OSError:
+        return None
+
+
 def usable_image(path: Path, min_size: int) -> bool:
     """A supported format, at most `MAX_IMAGE_BYTES`, and at least `min_size` pixels a side."""
     if image_media_type(path) is None:

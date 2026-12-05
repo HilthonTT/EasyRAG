@@ -15,18 +15,17 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
-from easyrag.generators.base import BaseGenerator, ImageInput, map_in_context
+from easyrag.generators.base import BaseGenerator, map_in_context
 from easyrag.multimodal import (
     CAPTION_KEY,
     DESCRIPTION_KEY,
     EQUATION,
     IMAGE,
     IMAGE_PATH_KEY,
-    MAX_IMAGE_BYTES,
     MODALITY_KEY,
     SURROUNDING_KEY,
     TABLE,
-    image_media_type,
+    read_image,
 )
 from easyrag.schema import Chunk, Document
 
@@ -247,7 +246,7 @@ class ElementDescriber(_ParallelEnricher):
         context = f"<context>\n{surrounding}\n</context>\n\n" if surrounding else ""
         source = Path(chunk.source).name or "a document"
         if modality == IMAGE:
-            image = _read_image(str(chunk.metadata.get(IMAGE_PATH_KEY, "")))
+            image = read_image(str(chunk.metadata.get(IMAGE_PATH_KEY, "")))
             if image is None:
                 return chunk
             caption = chunk.metadata.get(CAPTION_KEY)
@@ -269,18 +268,6 @@ class ElementDescriber(_ParallelEnricher):
         content = f"{label}\n{description}" + (f"\n\n{body}" if body else "")
         metadata = {**chunk.metadata, DESCRIPTION_KEY: description}
         return replace(chunk, content=content, metadata=metadata)
-
-
-def _read_image(path: str) -> ImageInput | None:
-    media_type = image_media_type(path) if path else None
-    if media_type is None:
-        return None
-    try:
-        if Path(path).stat().st_size > MAX_IMAGE_BYTES:
-            return None
-        return media_type, Path(path).read_bytes()
-    except OSError:
-        return None
 
 
 def parse_entities(reply: str, max_length: int = 80) -> list[str]:
