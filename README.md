@@ -63,6 +63,8 @@ To try evaluation without your own data, use the example benchmark in
 It is small and easy; [examples/eval-long/](examples/eval-long/README.md) has long documents and
 multi-hop questions (scored with `recall`: were all the needed files found?), which separate
 chunking and retrieval settings that the small set cannot.
+`scripts/answer_baselines.py --provider <name> --model <model> --judge` scores answers on all three
+sets, including the LLM-powered options and the multimodal settings, and prints one table.
 
 Pipelines (`pipeline.type`): `naive`, `hyde`, `multi_query`, `step_back`, `iterative`, `self_ask`,
 `ircot`, `self_rag` and `agent`. For example,

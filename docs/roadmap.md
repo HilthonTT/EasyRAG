@@ -33,7 +33,9 @@ References:
 - [x] Retrieval baseline recorded in [`examples/eval/README.md`](../examples/eval/README.md)
 - [x] Retrieval with real embeddings (`sentence_transformer`) and the cross-encoder reranker
       recorded: the reranker lifts hit@1 from 0.929 to 0.982
-- [ ] Answer baseline with a real generator (`contains_answer`, `f1`, `--judge`)
+- [ ] Answer baseline with a real generator (`contains_answer`, `f1`, `--judge`):
+      `uv run python scripts/answer_baselines.py --provider <name> --model <model> --judge`
+      runs it, with the two answer items below, and prints the table to record here
 - [x] Write 20–50 questions about your own documents, with the correct answer and source file,
       as JSONL in `data/` (`scripts/make_eval_set.py` drafts them): 32 questions over
       `data/docs/` in `data/eval.jsonl` (not committed). Retrieval only: hash hybrid hit@1 0.688,
@@ -106,7 +108,8 @@ Each is a new class in `src/easyrag/pipelines/`, registered in `PIPELINES`. Flas
       `markdown` lifts hit@1 0.879 → 0.948, the reranker + MMR gives the best MRR (0.945) and
       multi-hop recall (0.839), parent chunks (0.793) and heuristic graph entities hurt
 - [ ] Measure them with a generator: answer quality, and the LLM-powered options (contextual
-      retrieval, LLM reranker, LLM compression, LLM graph entities)
+      retrieval, LLM reranker, LLM compression, LLM graph entities); the `long/*` runs of
+      `scripts/answer_baselines.py`
 
 ## 7. Tables, equations and images (after RAG-Anything)
 
@@ -126,5 +129,6 @@ Each is a new class in `src/easyrag/pipelines/`, registered in `PIPELINES`. Flas
       are found (0.938 at top 2), equations are not (0.000; bare LaTeX shares no words with the
       question), images by their captions
 - [ ] Answer baseline on the multimodal set with a vision model, with and without
-      `multimodal.describe` and `answer_images`
+      `multimodal.describe` and `answer_images` (the `multimodal/*` runs of
+      `scripts/answer_baselines.py`)
 

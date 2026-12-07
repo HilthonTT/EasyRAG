@@ -224,3 +224,4 @@ data/*
 !data/.gitkeep
 .rag_cache/
 .rag_index/
+results/
