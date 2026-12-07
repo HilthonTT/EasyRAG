@@ -63,6 +63,7 @@ Most RAG failures are retrieval failures.
       exact `flat` or approximate `hnsw` index for indexes beyond ~100k chunks
 - [x] **Index settings:** the manifest records the chunking settings; loading an index built
       with others warns, and `index --update` rebuilds instead of mixing chunks
+- [x] **Async API:** `arun`, `abatch`, `astream` (worker threads; native async clients later)
 - [x] **Incremental indexing:** `easyrag index --update` re-indexes changed files, adds new ones and
       drops deleted ones; `easyrag remove` drops files (`BasePipeline.update` / `remove`)
 - [x] **More loaders:** PDF (`--extra pdf`), HTML

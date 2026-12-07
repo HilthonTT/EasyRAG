@@ -83,6 +83,11 @@ In Python, set `pipeline.filter = {"source": "*handbook/*"}` (or pass `filter=` 
 `from_config`); every search the pipeline makes, including rewrites and follow-ups, is restricted.
 A callable `chunk -> bool` works too, and retrievers accept `retrieve(query, top_k, filter=...)`.
 
+From async code (a web server, a notebook), `await pipeline.arun(question)`,
+`await pipeline.abatch(questions, concurrency=4)` and `contexts, pieces = await
+pipeline.astream(question)` (then `async for piece in pieces`) keep the event loop free; each
+runs the model and search calls in worker threads.
+
 ## Loading
 
 `easyrag index <folder>` reads `.txt`, `.md`, `.rst`, `.pdf` (`--extra pdf`), `.html`, `.docx`,

@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import warnings
 from abc import ABC, abstractmethod
-from collections.abc import Iterable, Iterator
+from collections.abc import AsyncIterator, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, ClassVar, TypeVar
@@ -126,6 +127,32 @@ class BasePipeline(ABC):
         """Return the contexts and an iterator over the answer text."""
         response = self.run(question)
         return response.contexts, iter([response.answer])
+
+    # Async versions, for use from an event loop (a web server, a notebook). Each runs the
+    # synchronous call in a worker thread (`asyncio.to_thread`, which keeps context variables
+    # such as token usage tracking), so the loop is never blocked by a model or search call.
+
+    async def arun(self, question: str) -> RAGResponse:
+        """`run` without blocking the event loop."""
+        return await asyncio.to_thread(self.run, question)
+
+    async def abatch(self, questions: list[str], concurrency: int = 4) -> list[RAGResponse]:
+        """Answer the questions with up to `concurrency` running at once; keeps their order."""
+        if concurrency < 1:
+            raise ValueError(f"concurrency must be at least 1, got {concurrency}")
+        limit = asyncio.Semaphore(concurrency)
+
+        async def one(question: str) -> RAGResponse:
+            async with limit:
+                return await self.arun(question)
+
+        return list(await asyncio.gather(*(one(q) for q in questions)))
+
+    async def astream(self, question: str) -> tuple[list[RetrievedChunk], AsyncIterator[str]]:
+        """`stream` without blocking the event loop: the contexts, and the answer text as it
+        is generated."""
+        contexts, pieces = await asyncio.to_thread(self.stream, question)
+        return contexts, _aiterate(pieces)
 
     def index(self, documents: list[Document]) -> int:
         """Split and index documents. Returns the number of chunks added.
@@ -438,6 +465,18 @@ class BasePipeline(ABC):
 
     def _vector_retrievers(self) -> list[VectorRetriever]:
         return [r for r in self.retriever.leaves() if isinstance(r, VectorRetriever)]
+
+
+_DONE = object()
+
+
+async def _aiterate(pieces: Iterator[str]) -> AsyncIterator[str]:
+    """Yield from a blocking iterator, fetching each item in a worker thread."""
+    while True:
+        piece = await asyncio.to_thread(next, pieces, _DONE)
+        if piece is _DONE:
+            return
+        yield piece  # type: ignore[misc]
 
 
 def merge_contexts(
