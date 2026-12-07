@@ -1,7 +1,7 @@
 """Pipelines: wire components together into an end-to-end RAG flow."""
 
 from easyrag.pipelines.agent import AgentPipeline
-from easyrag.pipelines.base import BasePipeline
+from easyrag.pipelines.base import BasePipeline, IndexSettingsWarning
 from easyrag.pipelines.hyde import HyDEPipeline
 from easyrag.pipelines.ircot import IRCOTPipeline
 from easyrag.pipelines.iterative import IterativeRAGPipeline
@@ -27,6 +27,7 @@ __all__ = [
     "PIPELINES",
     "AgentPipeline",
     "BasePipeline",
+    "IndexSettingsWarning",
     "NaiveRAGPipeline",
     "IterativeRAGPipeline",
     "HyDEPipeline",

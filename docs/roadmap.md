@@ -61,6 +61,8 @@ Most RAG failures are retrieval failures.
 - [x] **Persistence:** `easyrag index` saves chunks and vectors; `ask` / `chat` load them
 - [x] **Vector database:** `FaissVectorStore` (`vectorstore.provider: faiss`, `--extra faiss`),
       exact `flat` or approximate `hnsw` index for indexes beyond ~100k chunks
+- [x] **Index settings:** the manifest records the chunking settings; loading an index built
+      with others warns, and `index --update` rebuilds instead of mixing chunks
 - [x] **Incremental indexing:** `easyrag index --update` re-indexes changed files, adds new ones and
       drops deleted ones; `easyrag remove` drops files (`BasePipeline.update` / `remove`)
 - [x] **More loaders:** PDF (`--extra pdf`), HTML

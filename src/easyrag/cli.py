@@ -6,6 +6,7 @@ import argparse
 import io
 import json
 import sys
+import warnings
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from easyrag.factory import build_judge, build_loader, build_pipeline
 from easyrag.filters import compile_filter, parse_filter_args
 from easyrag.generators.base import Usage
 from easyrag.multimodal import MODALITY_KEY, prune_media
-from easyrag.pipelines.base import BasePipeline
+from easyrag.pipelines.base import BasePipeline, IndexSettingsWarning
 from easyrag.schema import Document, RetrievedChunk
 
 
@@ -227,8 +228,23 @@ def _index(
 def _update(pipeline: BasePipeline, config: Config, docs: str, glob: str, index_dir: Path) -> None:
     """Refresh the saved index (if any) with the current contents of `docs`."""
     if (index_dir / "manifest.json").exists():
-        _load_index(pipeline, index_dir)
+        _load_index(pipeline, index_dir, quiet=True)
     documents = _load(config, docs, glob)
+    changes = pipeline.settings_changes()
+    if changes:  # chunks made with other settings: updating would keep some of the old ones
+        outside = pipeline.chunks_outside(docs)
+        print(
+            f"Index settings changed ({_describe(changes)}): rebuilding the index from {docs} "
+            "instead of updating it.",
+            file=sys.stderr,
+        )
+        if outside:
+            print(
+                f"Dropped {outside} chunks from outside {docs}; add them back with "
+                "`easyrag index --update <folder>`.",
+                file=sys.stderr,
+            )
+        pipeline.clear()
     added, removed = pipeline.update(documents)
     removed += pipeline.remove_missing(docs)
     print(
@@ -248,15 +264,30 @@ def _prepare(pipeline: BasePipeline, config: Config, docs: str | None, index_dir
             raise SystemExit(f"{e}\nOr pass --docs <folder> to index on the fly.") from None
 
 
-def _load_index(pipeline: BasePipeline, index_dir: Path) -> None:
+def _load_index(pipeline: BasePipeline, index_dir: Path, quiet: bool = False) -> None:
+    """Load the saved index; unless `quiet`, say so if it was built with other settings."""
     try:
-        pipeline.load(index_dir)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", IndexSettingsWarning)  # reported below instead
+            pipeline.load(index_dir)
     except (OSError, ValueError, KeyError, TypeError) as e:  # unreadable or corrupt index
         if isinstance(e, FileNotFoundError) and not (index_dir / "manifest.json").exists():
             raise  # no index at all, not a broken one
         raise SystemExit(
             f"Could not load the index at {index_dir}: {e}\nRebuild it with `easyrag index <docs>`."
         ) from None
+    changes = pipeline.settings_changes()
+    if changes and not quiet:
+        print(
+            f"Warning: the index at {index_dir} was built with other settings "
+            f"({_describe(changes)}), so it holds the old chunks. Rebuild it with "
+            "`easyrag index <docs>` (or `--update`).",
+            file=sys.stderr,
+        )
+
+
+def _describe(changes: dict[str, tuple[object, object]]) -> str:
+    return ", ".join(f"{key} {old!r} -> {new!r}" for key, (old, new) in changes.items())
 
 
 def _chat(conversation: Conversation, show_context: bool) -> None:

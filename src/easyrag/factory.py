@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -282,6 +283,29 @@ def check_llm_features(config: Config) -> None:
         )
 
 
+def index_settings(config: Config) -> dict[str, Any]:
+    """The settings that decide what the chunks are, flat ("splitter.chunk_size": 500).
+
+    Saved in the index manifest, so loading an index built with other settings can say so:
+    the chunks on disk do not change when the config does. Embedding and retrieval settings are
+    left out, as `load` re-embeds and rebuilds lexical indexes itself.
+    """
+    sp, mm, rt = config.splitter, config.multimodal, config.retriever
+    settings: dict[str, Any] = {f"splitter.{k}": v for k, v in asdict(sp).items()}
+    for key in ("tables", "equations", "images", "describe", "parser", "min_image_size"):
+        settings[f"multimodal.{key}"] = getattr(mm, key)
+    llm_entities = rt.graph and rt.graph_entities == "llm"
+    settings["retriever.llm_entities"] = llm_entities
+    # The model that wrote chunk text (contexts, keywords, questions, summaries, descriptions).
+    if sp.contextual or sp.keywords or sp.questions or sp.raptor or mm.describe or llm_entities:
+        gen = config.generator
+        settings["generator.model"] = f"{gen.provider}:{gen.model}"
+        if mm.describe and mm.images:
+            vision = config.vision if config.vision.provider else gen
+            settings["vision.model"] = f"{vision.provider}:{vision.model}"
+    return settings
+
+
 def build_vision(config: Config, generator: BaseGenerator) -> BaseGenerator | None:
     """The model that describes images (`multimodal.describe` with `multimodal.images`): the
     `vision` section, or `generator` when `vision.provider` is empty. None when not needed."""
@@ -376,6 +400,7 @@ def build_components(config: Config) -> dict[str, Any]:
         "compressor": build_compressor(config.compressor, embeddings, generator),
         "summarizer": build_summarizer(config, embeddings, generator),
         "answer_images": config.multimodal.answer_images,
+        "index_settings": index_settings(config),
     }
 
 

@@ -177,6 +177,12 @@ alongside `generator.provider: ollama` (both take `base_url`, default `http://lo
 `embedding.base_url` also points `openai` embeddings at any OpenAI-compatible server (vLLM,
 LM Studio, llama.cpp). Changing the embedding model means re-running `easyrag index`.
 
+A saved index records the settings that made its chunks (`splitter.*`, the `multimodal` element
+options, and the model that wrote chunk text, if any). Chunks on disk do not change when the
+config does, so `ask`, `chat` and `eval` warn when they differ, and `easyrag index --update`
+rebuilds the index from scratch instead of mixing old and new chunks. In Python, `load` raises an
+`IndexSettingsWarning` and `pipeline.settings_changes()` lists the differences.
+
 Failed LLM requests (connection errors, timeouts, rate limits, 5xx) are retried with backoff,
 `generator.max_retries` times (default 2). To stop paying twice for the same work, turn on the
 on-disk caches in `cache.dir`: `cache.embeddings: true` embeds each distinct text once, and

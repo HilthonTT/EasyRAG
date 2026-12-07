@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -30,6 +31,10 @@ P = TypeVar("P", bound="BasePipeline")
 INDEX_FORMAT_VERSION = 2
 
 
+class IndexSettingsWarning(UserWarning):
+    """A loaded index was built with other chunking settings than the pipeline's."""
+
+
 class BasePipeline(ABC):
     """Shared indexing, retrieval (with optional reranking) and persistence.
 
@@ -56,6 +61,7 @@ class BasePipeline(ABC):
         compressor: BaseCompressor | None = None,
         summarizer: RaptorSummarizer | None = None,
         answer_images: int = 0,
+        index_settings: dict[str, Any] | None = None,
     ) -> None:
         self.retriever = retriever
         self.generator = generator
@@ -78,6 +84,11 @@ class BasePipeline(ABC):
         # Show up to this many retrieved image chunks to the generator itself when answering
         # (it must be a vision model), not only their captions and descriptions; 0 = off.
         self.answer_images = answer_images
+        # The settings that decide what chunks are (see `easyrag.factory.index_settings`), and
+        # those the chunks held now were built with: they differ after loading an index built
+        # with other settings, which `settings_changes` reports. None = not known.
+        self.index_settings = index_settings
+        self.built_with = index_settings
         self.chunks: list[Chunk] = []
 
     @classmethod
@@ -149,6 +160,15 @@ class BasePipeline(ABC):
         keys = {_source_key(s) for s in sources} - {""}
         return self._remove_ids({c.id for c in self.chunks if _source_key(c.source) in keys})
 
+    def clear(self) -> int:
+        """Remove every chunk, so the next `index` builds with this pipeline's settings.
+        Returns the number of chunks removed."""
+        return self._remove_ids({c.id for c in self.chunks}, resummarize=False)
+
+    def chunks_outside(self, root: str | Path) -> int:
+        """How many chunks come from somewhere other than under `root`."""
+        return sum(1 for c in self.chunks if not (c.source and _is_under(c.source, root)))
+
     def remove_missing(self, root: str | Path | None = None) -> int:
         """Remove chunks whose source file no longer exists (only under `root`, if given).
 
@@ -175,6 +195,8 @@ class BasePipeline(ABC):
         `changed_groups`, having lost some) are rebuilt. Returns the number of chunks added,
         not counting summaries.
         """
+        if not self.chunks:  # an empty index takes on this pipeline's settings
+            self.built_with = self.index_settings
         seen = {c.id for c in self.chunks}
         chunks = []
         for chunk in candidates:
@@ -323,6 +345,8 @@ class BasePipeline(ABC):
                 "num_chunks": len(self.chunks),
                 "embeddings": embeddings,
             }
+            if self.built_with is not None:
+                manifest["settings"] = self.built_with
             stage("manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
             for tmp, final in staged:
                 os.replace(tmp, final)
@@ -356,6 +380,8 @@ class BasePipeline(ABC):
             chunks = [Chunk.from_dict(json.loads(line)) for line in f if line.strip()]
         by_id = {c.id: c for c in chunks}
         saved_embeddings: list[str] = manifest.get("embeddings", [])
+        saved_settings = manifest.get("settings")
+        self.built_with = saved_settings if isinstance(saved_settings, dict) else None
 
         vector_retrievers = self._vector_retrievers()
         for i, retriever in enumerate(vector_retrievers):
@@ -384,7 +410,31 @@ class BasePipeline(ABC):
 
         self.chunks.extend(chunks)
 
+        changes = self.settings_changes()
+        if changes:
+            shown = ", ".join(f"{k}: {old!r} -> {new!r}" for k, (old, new) in changes.items())
+            warnings.warn(
+                IndexSettingsWarning(
+                    f"The index at {path} was built with other settings ({shown}); its chunks "
+                    "are the old ones. Re-index the documents to use the new settings."
+                ),
+                stacklevel=2,
+            )
         return len(chunks)
+
+    def settings_changes(self) -> dict[str, tuple[Any, Any]]:
+        """Settings that differ between the chunks held and this pipeline's config, as
+        `{"splitter.chunk_size": (built with, configured)}`; empty when they agree or either
+        side is unknown (an index saved before settings were recorded, or a pipeline built
+        without `from_config`)."""
+        built, now = self.built_with, self.index_settings
+        if built is None or now is None:
+            return {}
+        return {
+            key: (built.get(key), now.get(key))
+            for key in sorted(built.keys() | now.keys())
+            if built.get(key) != now.get(key)
+        }
 
     def _vector_retrievers(self) -> list[VectorRetriever]:
         return [r for r in self.retriever.leaves() if isinstance(r, VectorRetriever)]
