@@ -14,10 +14,16 @@ which who why will with you your
 STOPWORDS = frozenset(_STOPWORDS_TEXT.split())
 
 
-def tokenize(text: str, remove_stopwords: bool = True) -> list[str]:
+def tokenize(text: str, remove_stopwords: bool = True, stem: bool = False) -> list[str]:
+    """Lowercase word tokens of `text`; `stem` reduces each to its Porter stem (English), so
+    "returns" and "returned" become the same token."""
     tokens = [t.lower() for t in _TOKEN_RE.findall(text)]
     if remove_stopwords:
         tokens = [t for t in tokens if t not in STOPWORDS]
+    if stem:
+        from easyrag.stemmer import stem as porter
+
+        tokens = [porter(t) for t in tokens]
     return tokens
 
 

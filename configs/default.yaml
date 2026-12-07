@@ -40,6 +40,7 @@ retriever:
   fusion: rrf # hybrid: rrf (ranks only) | weighted (min-max scaled scores, as in RAGFlow)
   keyword_weight: 0.5 # hybrid: BM25's share against vector search, 0 to 1
   min_score: 0.0 # > 0: drop vector results less similar (cosine) than this, e.g. 0.2
+  stemming: false # BM25 matches word forms ("returns" finds "returned"); English (Porter)
 
 reranker:
   provider: none # none | cross_encoder | llm | cohere | voyage | jina

@@ -110,6 +110,9 @@ Each is a new class in `src/easyrag/pipelines/`, registered in `PIPELINES`. Flas
 - [ ] Measure them with a generator: answer quality, and the LLM-powered options (contextual
       retrieval, LLM reranker, LLM compression, LLM graph entities); the `long/*` runs of
       `scripts/answer_baselines.py`
+- [x] **Stemming:** `retriever.stemming` (Porter) for BM25. Retrieval-only, hashing embeddings:
+      small set MRR 0.952 → 0.970; long set MRR 0.914 → 0.886 and multi-hop recall
+      0.821 → 0.750; multimodal unchanged. Off by default
 
 ## 7. Tables, equations and images (after RAG-Anything)
 

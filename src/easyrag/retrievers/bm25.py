@@ -14,10 +14,13 @@ from easyrag.text import tokenize
 class BM25Retriever(BaseRetriever):
     """Sparse retrieval with an inverted index. Strong on exact terms: names, codes, rare words."""
 
-    def __init__(self, top_k: int = 4, k1: float = 1.5, b: float = 0.75) -> None:
+    def __init__(
+        self, top_k: int = 4, k1: float = 1.5, b: float = 0.75, stemming: bool = False
+    ) -> None:
         super().__init__(top_k)
         self.k1 = k1
         self.b = b
+        self.stemming = stemming  # match word forms: "returns" finds "returned" (English)
         self.chunks: list[Chunk] = []
         self._term_freqs: list[Counter[str]] = []
         self._doc_lengths: list[int] = []
@@ -27,7 +30,7 @@ class BM25Retriever(BaseRetriever):
     def add_chunks(self, chunks: list[Chunk]) -> None:
         for chunk in chunks:
             index = len(self.chunks)
-            freqs = Counter(tokenize(chunk.content))
+            freqs = Counter(tokenize(chunk.content, stem=self.stemming))
             self.chunks.append(chunk)
             self._term_freqs.append(freqs)
             self._doc_lengths.append(sum(freqs.values()))
@@ -56,7 +59,7 @@ class BM25Retriever(BaseRetriever):
         avg_len = self._total_length / n or 1.0
         k1, b = self.k1, self.b
         scores: defaultdict[int, float] = defaultdict(float)
-        for term in set(tokenize(query)):
+        for term in set(tokenize(query, stem=self.stemming)):
             postings = self._postings.get(term)
             if not postings:
                 continue

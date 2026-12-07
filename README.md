@@ -147,6 +147,7 @@ config with `easyrag.factory.build_loader(config, "docs")`.
 | ------- | ------------ |
 | `vectorstore.provider: qdrant` / `chroma` / `pgvector` | Vectors in a database. Qdrant and Chroma run locally in `<index_dir>/<provider>` or on a server (`vectorstore.url`); pgvector needs `vectorstore.url: postgresql://...`. `vectorstore.collection` names the collection or table, which a fresh `easyrag index` empties |
 | `retriever.fusion: weighted` | Hybrid search adds min-max scaled BM25 and vector scores instead of fusing ranks (RRF), so a near-exact keyword hit can outweigh several weak vector hits. `retriever.keyword_weight` (0 to 1, default 0.5) sets BM25's share in either mode |
+| `retriever.stemming: true` | BM25 matches word forms (Porter stemmer, English): "returns" finds "returned". Helps the small example set (MRR 0.952 → 0.970) but hurts the long one (multi-hop recall 0.821 → 0.750), so it is off by default |
 | `retriever.min_score: 0.2` | Drops vector results less similar than this (cosine), so an unanswerable question gets fewer passages instead of the least bad ones |
 | `retriever.graph: true` | Also search an entity graph, fused with the other retrievers: chunks are linked by the names they share, so "who leads the team that builds Nimbus" can reach the chunk about the team's lead. Entities come from a heuristic, or an LLM with `graph_entities: llm` |
 | `reranker.provider: llm` | The generator ranks the `fetch_k` candidates in one call |

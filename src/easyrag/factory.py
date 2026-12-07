@@ -166,9 +166,9 @@ def build_retriever(
     if cfg.method == "vector":
         leaves, weights = [dense()], [1.0]
     elif cfg.method == "bm25":
-        leaves, weights = [BM25Retriever()], [1.0]
+        leaves, weights = [BM25Retriever(stemming=cfg.stemming)], [1.0]
     elif cfg.method == "hybrid":
-        leaves = [BM25Retriever(), dense()]
+        leaves = [BM25Retriever(stemming=cfg.stemming), dense()]
         weights = [2 * cfg.keyword_weight, 2 * (1 - cfg.keyword_weight)]
     else:
         raise ValueError(f"Unknown retriever.method: {cfg.method!r}")

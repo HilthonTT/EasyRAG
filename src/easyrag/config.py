@@ -60,6 +60,7 @@ class RetrieverConfig:
     fusion: str = "rrf"  # hybrid: rrf (ranks) | weighted (scaled scores, as RAGFlow)
     keyword_weight: float = 0.5  # hybrid: BM25's share against vector search (0 to 1)
     min_score: float = 0.0  # > 0: drop vector results less similar (cosine) than this
+    stemming: bool = False  # BM25 matches word forms ("returns" finds "returned"); English
 
 
 @dataclass
