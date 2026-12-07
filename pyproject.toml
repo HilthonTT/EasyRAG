@@ -23,7 +23,7 @@ pgvector = ["psycopg[binary]>=3.3.9", "pgvector>=0.3"]
 tokens = ["tiktoken>=0.8"]
 images = ["pillow>=10.0"]  # decode images inside PDFs (pypdf)
 docling = ["docling>=2.50"]  # PDF tables, equations and figures; large (PyTorch models)
-all = ["easyrag[openai,anthropic,huggingface,pdf,faiss,qdrant,chroma,pgvector,tokens]"]
+all = ["easyrag[openai,anthropic,huggingface,pdf,faiss,qdrant,chroma,pgvector,tokens,images]"]
 
 [project.scripts]
 easyrag = "easyrag.cli:main"
