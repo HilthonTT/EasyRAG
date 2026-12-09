@@ -37,6 +37,16 @@ change the API).
   (`stop_reason: "refusal"`) because the prompt asked for its "thoughts" and "reasoning". The
   prompt now asks for steps toward the answer, and declines are rare (1 in 58).
 
+### Security
+
+- Lockfile: `filelock` 4.2.4 → 4.4.1 and the OpenTelemetry packages 1.45.1 → 1.46.1 (pulled in
+  by `chromadb` and `anthropic`), for published vulnerabilities fixed in those versions.
+
+### Removed
+
+- Python 3.10 support: EasyRAG now needs Python 3.11 or later. `filelock`'s vulnerability fixes
+  need 3.11, so a 3.10 install could not get them.
+
 ## [0.1.0]
 
 The first version, unreleased on PyPI. Highlights:

@@ -514,7 +514,7 @@ def test_documents_from_docling(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     import types
     from enum import Enum
 
-    class DocItemLabel(str, Enum):
+    class DocItemLabel(str, Enum):  # noqa: UP042 (as in docling_core, not a StrEnum)
         TEXT = "text"
         FORMULA = "formula"
         CAPTION = "caption"

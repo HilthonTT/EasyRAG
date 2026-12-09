@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/HilthonTT/EasyRAG/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/HilthonTT/EasyRAG/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-BB5015?logo=python&logoColor=white">
+  <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-BB5015?logo=python&logoColor=white">
   <a href="https://docs.astral.sh/uv/"><img alt="uv" src="https://img.shields.io/badge/managed%20with-uv-201C19"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-74675B"></a>
   <a href="https://github.com/HilthonTT/EasyRAG/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/HilthonTT/EasyRAG?style=flat&color=BB5015"></a>
