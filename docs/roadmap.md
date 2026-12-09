@@ -33,9 +33,10 @@ References:
 - [x] Retrieval baseline recorded in [`examples/eval/README.md`](../examples/eval/README.md)
 - [x] Retrieval with real embeddings (`sentence_transformer`) and the cross-encoder reranker
       recorded: the reranker lifts hit@1 from 0.929 to 0.982
-- [ ] Answer baseline with a real generator (`contains_answer`, `f1`, `--judge`):
+- [x] Answer baseline with a real generator (`contains_answer`, `f1`, `--judge`), recorded in
+      [`examples/eval/README.md`](../examples/eval/README.md): with `claude-haiku-5-5`, default
+      config, contains_answer 0.875, judged correct 0.875, faithfulness 0.946. Re-run with
       `uv run python scripts/answer_baselines.py --provider <name> --model <model> --judge`
-      runs it, with the two answer items below, and prints the table to record here
 - [x] Write 20–50 questions about your own documents, with the correct answer and source file,
       as JSONL in `data/` (`scripts/make_eval_set.py` drafts them): 32 questions over
       `data/docs/` in `data/eval.jsonl` (not committed). Retrieval only: hash hybrid hit@1 0.688,
@@ -110,9 +111,12 @@ Each is a new class in `src/easyrag/pipelines/`, registered in `PIPELINES`. Flas
       questions (31 multi-hop, scored with `recall`). There, with `sentence_transformer`:
       `markdown` lifts hit@1 0.879 → 0.948, the reranker + MMR gives the best MRR (0.945) and
       multi-hop recall (0.839), parent chunks (0.793) and heuristic graph entities hurt
-- [ ] Measure them with a generator: answer quality, and the LLM-powered options (contextual
-      retrieval, LLM reranker, LLM compression, LLM graph entities); the `long/*` runs of
-      `scripts/answer_baselines.py`
+- [x] Measure them with a generator, recorded in
+      [`examples/eval-long/README.md`](../examples/eval-long/README.md) (`claude-haiku-5-5`,
+      judged correct): default 0.621; the **LLM reranker** 0.845, the best retrieval on the set
+      (MRR 0.963, multi-hop recall 0.893) at about five times the tokens; contextual retrieval
+      0.672; LLM graph entities 0.603; **LLM compression 0.466**: it judges each passage alone,
+      so multi-hop questions lose half their evidence (21 of 58 got no passages)
 - [x] **Stemming:** `retriever.stemming` (Porter) for BM25. Retrieval-only, hashing embeddings:
       small set MRR 0.952 → 0.970; long set MRR 0.914 → 0.886 and multi-hop recall
       0.821 → 0.750; multimodal unchanged. Off by default
@@ -134,7 +138,9 @@ Each is a new class in `src/easyrag/pipelines/`, registered in `PIPELINES`. Flas
       `modality` field, scored per kind with `element_hit`. Retrieval baseline recorded: tables
       are found (0.938 at top 2), equations are not (0.000; bare LaTeX shares no words with the
       question), images by their captions
-- [ ] Answer baseline on the multimodal set with a vision model, with and without
-      `multimodal.describe` and `answer_images` (the `multimodal/*` runs of
-      `scripts/answer_baselines.py`)
+- [x] Answer baseline on the multimodal set with a vision model, recorded in
+      [`examples/eval-multimodal/README.md`](../examples/eval-multimodal/README.md)
+      (`claude-haiku-5-5`, judged correct): 0.611 without descriptions (images 0 of 8,
+      equations 1 of 6), 0.972 with `multimodal.describe` (every image and equation question
+      right). `answer_images` adds nothing on top of descriptions on this set
 

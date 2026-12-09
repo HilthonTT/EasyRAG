@@ -98,9 +98,45 @@ What this shows:
   200-character children trades precision for context, and these questions want one fact.
 - **Graph retrieval lowers MRR.** The heuristic entities (capitalised names) are shared by most
   chunks of a single-company corpus, so the graph adds noise. LLM entities
-  (`retriever.graph_entities: llm`) are not measured; they need a generator.
+  (`retriever.graph_entities: llm`) do not fix it (see Answers below).
 - Real embeddings help most once combined with Markdown splitting or reranking; alone they are
   level with hashing (the questions still share many words with the documents).
 
-Answer quality, and LLM-dependent features (contextual retrieval, LLM rerankers, LLM
-compression, LLM graph entities), have no baseline yet: they need a real generator.
+### Answers
+
+Default config (hashing embeddings, hybrid, chunk size 500), `naive` pipeline, one LLM-powered
+option at a time. Generator, judge and every indexing / reranking LLM call:
+`anthropic:claude-haiku-5-5`, 2026-12-09, from `scripts/answer_baselines.py --judge`. Retrieval
+columns are measured on the passages the generator receives (after reranking or compression).
+
+| Setting | hit@4 | MRR@4 | recall@4 | contains_answer | judge correct | faithfulness | citation_support |
+| ------- | ----- | ----- | -------- | --------------- | ------------- | ------------ | ---------------- |
+| default | 0.983 | 0.914 | 0.821 | 0.638 | 0.621 | 0.948 | 0.854 |
+| `splitter.contextual: true` | 0.966 | 0.897 | 0.732 | 0.724 | 0.672 | **1.000** | 0.904 |
+| `reranker.provider: llm` | **1.000** | **0.963** | **0.893** | **0.845** | **0.845** | 0.879 | 0.830 |
+| `compressor.provider: llm` | 0.621 | 0.621 | 0.196 | 0.534 | 0.466 | 0.914 | 0.878 |
+| `retriever.graph_entities: llm` | 0.983 | 0.838 | 0.750 | 0.603 | 0.603 | 0.983 | **0.912** |
+
+What this shows:
+
+- **The LLM reranker is the clear win**: judged correctness 0.621 → 0.845, and the best
+  retrieval of any setting on this set, also ahead of the cross-encoder (MRR 0.963 vs 0.927 with
+  hashing embeddings). It is also the most expensive: one listwise call over `fetch_k` passages
+  per question, roughly five times the input tokens of the default run.
+- **Contextual retrieval helps answers a little** (0.621 → 0.672) though retrieval scores drop
+  slightly: the situating sentence makes chunks easier to answer from, not easier to rank. It
+  costs one LLM call per chunk at indexing time.
+- **LLM compression hurts badly on multi-hop questions.** Each passage is judged alone against
+  the whole question, so a passage holding only half of a two-document answer is dropped as
+  irrelevant: 21 of 58 questions reached the generator with no passages at all. Use it only for
+  single-hop questions, or not at all.
+- **LLM graph entities do not rescue graph retrieval** (MRR 0.838, below the default 0.914), so
+  the graph's problem here is the single-company corpus, not the entity extractor.
+- With the default config, 17 of the 22 wrong answers are multi-hop questions. In 7 of them a
+  source file was not retrieved; in the other 10 both files were, but not the passages that link
+  the two hops (`recall` counts files). Faithfulness stays near 0.95: the model says it cannot
+  answer rather than inventing one.
+
+Single runs with a small set: differences of a few hundredths (one or two questions) are noise.
+`--cache` replays identical prompts without counting them, so the script's token column is not
+comparable across runs (the reranker comparison above is a lower bound).

@@ -75,5 +75,15 @@ What this shows:
 - Recommended retrieval settings for this set: `hybrid` + `cross_encoder` reranker. The
   embedding model makes little difference once you rerank.
 
-Answer quality (`contains_answer`, `f1`, judge scores) has no baseline yet. It needs a real
-generator, so record one the first time you run with `generator.provider` set.
+### Answers
+
+Default config (hashing embeddings, `hybrid`, no reranker), `naive` pipeline, generator and judge
+`anthropic:claude-haiku-5-5`, 2026-12-09, from `scripts/answer_baselines.py --judge`:
+
+| contains_answer | judge correct | faithfulness | citation_support | citation_valid | f1 |
+| --------------- | ------------- | ------------ | ---------------- | -------------- | -- |
+| 0.875 | 0.875 | 0.946 | 0.891 | 1.000 | 0.129 |
+
+Retrieval found the right file for every question, so the misses are answers, not retrieval:
+the model gets 49 of 56 right. `f1` is low because the answers are full sentences with
+citations and the expected answers are a few words; compare `contains_answer` and the judge.

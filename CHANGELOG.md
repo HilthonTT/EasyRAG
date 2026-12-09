@@ -18,9 +18,18 @@ change the API).
 - `scripts/answer_baselines.py`: answer-quality baselines on the three example sets with a real
   generator, in one table.
 
+- Answer-quality baselines with `claude-haiku-5-5` and the LLM judge in the three example sets'
+  READMEs: the LLM reranker is the best option on the long set, `multimodal.describe` makes
+  images and equations answerable, and LLM compression hurts multi-hop questions.
+
 ### Changed
 
 - The `all` extra now includes `images` (Pillow, for pictures inside PDFs).
+
+### Fixed
+
+- `scripts/answer_baselines.py` showed no judged-correctness column (it looked for
+  `correctness`; the metric is `judge_correct`) and now also shows `citation_support`.
 
 ## [0.1.0]
 

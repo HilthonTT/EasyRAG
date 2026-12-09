@@ -68,12 +68,39 @@ What this shows:
   (`z = \frac{10^{4}\, p}{1025 \cdot g}`), which shares no words with "what seawater density
   does the firmware assume". The prose that explains it is retrieved instead, and that prose
   does not contain the constant. `multimodal.describe` exists for this: it writes a description
-  using the surrounding text. Its effect needs an LLM and is not measured yet.
+  using the surrounding text, and with it every equation question is answered (see Answers).
 - **Images are found by their captions** (every image here has one), but at top 1 the
   surrounding prose usually ranks above the caption. Only a vision model can answer them; the
   numbers above say only whether the picture would reach it.
 - The cross-encoder reranker prefers prose passages to short element chunks at top 1, and helps
   at top 4.
 
-Answer quality (and the effect of `describe` and `answer_images`) has no baseline yet: it needs
-a vision-capable generator.
+### Answers
+
+Elements on, hashing embeddings, `top_k: 4`, `naive` pipeline. Generator, judge and vision model
+(for `describe`): `anthropic:claude-haiku-5-5`, 2026-12-09, from
+`scripts/answer_baselines.py --judge`. Judged correctness per modality, then overall:
+
+| Setting | table | equation | image | text | all | contains_answer | element_hit | faithfulness | citation_support |
+| ------- | ----- | -------- | ----- | ---- | --- | --------------- | ----------- | ------------ | ---------------- |
+| no descriptions | 0.938 | 0.167 | 0.000 | 1.000 | 0.611 | 0.639 | 0.861 | 0.889 | 0.878 |
+| `describe` | 0.938 | **1.000** | **1.000** | 1.000 | **0.972** | **0.972** | **1.000** | **1.000** | **0.972** |
+| `describe` + `answer_images: 2` | 0.938 | **1.000** | **1.000** | 1.000 | **0.972** | **0.972** | **1.000** | 0.944 | 0.861 |
+
+What this shows:
+
+- **`multimodal.describe` is what makes images and equations work**: 0.611 → 0.972 judged
+  correct. It fixes retrieval too (`element_hit` 0.861 → 1.000): a description shares words with
+  the question where bare LaTeX does not, and the vision model writes down the numbers in each
+  chart and diagram, so the generator reads them as text.
+- **Without descriptions, image questions are unanswerable** (0 of 8): the caption is retrieved
+  but the values exist only in the picture. Tables need no help (0.938 either way).
+- **Showing the images while answering adds nothing on top of descriptions here**: the
+  descriptions already carry every value asked about. The lower faithfulness and
+  citation_support with images likely come from the judge, which sees the passages as text
+  only and cannot check a claim read from a picture. `answer_images` should matter more when
+  questions ask about details a description leaves out; this set does not test that.
+- The one remaining table miss is the same in every run.
+
+Single runs over 36 questions: one question is 0.028 overall (0.125 for images, 0.167 for
+equations).

@@ -78,8 +78,9 @@ COLUMNS = [
     "contains_answer",
     "f1",
     "citation_valid",
-    "correctness",
+    "judge_correct",
     "faithfulness",
+    "citation_support",
 ]
 
 
