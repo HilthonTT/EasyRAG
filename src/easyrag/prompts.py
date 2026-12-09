@@ -144,17 +144,20 @@ So the final answer is: No"""
 SELF_ASK_SCRATCHPAD = "Question: {question}\nAre follow up questions needed here:"
 
 # IRCoT (Trivedi et al., 2023): one reasoning sentence per step, each used as the next query.
-IRCOT_SYSTEM_PROMPT = """You answer questions by reasoning step by step over the numbered
-context passages. Write only the next single sentence of reasoning, building on the thoughts
+# Worded as steps toward the answer, not as the model's "thoughts" or "reasoning": Claude models
+# declined almost every request phrased that way (stop_reason "refusal"), as a request to reveal
+# their own reasoning.
+IRCOT_SYSTEM_PROMPT = """Answer the question from the numbered context passages, one step at a
+time. Write only the next single sentence that moves toward the answer, building on the steps
 so far. When you can answer, write "So the answer is: <answer>" instead."""
 
 IRCOT_PROMPT = """Context:
 {context}
 
 Question: {question}
-Thoughts so far:
+Steps so far:
 {thoughts}
-Next thought:"""
+Next step:"""
 
 # Final answer for the multi-step pipelines when the model never produced one itself.
 REASONING_ANSWER_PROMPT = """Context:
