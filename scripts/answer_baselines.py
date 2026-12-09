@@ -54,6 +54,11 @@ RUNS = [
         {"retriever.graph": True, "retriever.graph_entities": "llm"},
         llm_indexing=True,
     ),
+    # Multi-step pipelines on the long set, where most wrong answers are multi-hop questions.
+    *(
+        Run(f"long/{name}", "eval-long", {"pipeline.type": name}, llm_indexing=True)
+        for name in ("multi_query", "iterative", "self_ask", "ircot", "self_rag", "agent")
+    ),
     # Roadmap 7: multimodal answers, with and without descriptions and images shown.
     Run("multimodal/text", "eval-multimodal", MULTIMODAL),
     Run(

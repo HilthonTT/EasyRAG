@@ -85,6 +85,12 @@ Most RAG failures are retrieval failures.
       checks the answer is supported and retries with a rewritten query
 - [x] Agent-style RAG (`agent`): a ReAct loop where the model picks its own searches and when to stop
 
+- [x] Measure them with a generator on the long set
+      ([`examples/eval-long/README.md`](../examples/eval-long/README.md), `claude-haiku-5-5`,
+      judged correct): **`iterative` 0.897** (multi-hop 0.393 → 0.821, ~3× the tokens),
+      `agent` 0.828, `self_ask` 0.759, `ircot` 0.741, `self_rag` 0.707, `multi_query` 0.586,
+      `naive` 0.621. `self_ask` and `ircot` answers are less faithful to the final passages
+
 Each is a new class in `src/easyrag/pipelines/`, registered in `PIPELINES`. FlashRAG's
 [`pipeline/`](https://github.com/RUC-NLPIR/FlashRAG/tree/main/flashrag/pipeline) folder is a good reference.
 

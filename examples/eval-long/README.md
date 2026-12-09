@@ -119,7 +119,8 @@ columns are measured on the passages the generator receives (after reranking or 
 
 What this shows:
 
-- **The LLM reranker is the clear win**: judged correctness 0.621 → 0.845, and the best
+- **The LLM reranker is the best single option** (the `iterative` pipeline below beats it):
+  judged correctness 0.621 → 0.845, and the best
   retrieval of any setting on this set, also ahead of the cross-encoder (MRR 0.963 vs 0.927 with
   hashing embeddings). It is also the most expensive: one listwise call over `fetch_k` passages
   per question, roughly five times the input tokens of the default run.
@@ -140,3 +141,39 @@ What this shows:
 Single runs with a small set: differences of a few hundredths (one or two questions) are noise.
 `--cache` replays identical prompts without counting them, so the script's token column is not
 comparable across runs (the reranker comparison above is a lower bound).
+
+### Multi-step pipelines
+
+Same config and model, `pipeline.type` changed, 2026-12-09, run without `--cache` so tokens are
+comparable. Judged correctness overall, then on the 28 multi-hop and 30 single-hop questions;
+tokens are the answering side (search planning, rewrites and the answer, not the judge).
+
+| `pipeline.type` | judge correct | multi-hop | single-hop | recall@4 | faithfulness | LLM calls | input tokens |
+| --------------- | ------------- | --------- | ---------- | -------- | ------------ | --------- | ------------ |
+| `naive` | 0.621 | 0.393 | 0.833 | 0.821 | 0.948 | 58 | 44k |
+| `multi_query` | 0.586 | 0.321 | 0.833 | 0.714 | 0.931 | 116 | 49k |
+| `self_rag` | 0.707 | 0.464 | 0.933 | 0.625 | **0.966** | 268 | 118k |
+| `ircot` | 0.741 | 0.643 | 0.833 | 0.870 | 0.684 | 81 | 73k |
+| `self_ask` | 0.759 | 0.643 | 0.867 | 0.893 | 0.724 | 270 | 206k |
+| `agent` | 0.828 | 0.679 | **0.967** | 0.875 | 0.897 | 174 | 150k |
+| **`iterative`** | **0.897** | **0.821** | **0.967** | **0.911** | 0.948 | 174 | 136k |
+
+What this shows:
+
+- **`iterative` (ITER-RETGEN) is the best setting measured on this set**: judged correctness
+  0.621 → 0.897, and multi-hop 0.393 → 0.821, ahead of the LLM reranker (0.845) for less
+  (about three times the default's input tokens, against five). It searches again with the
+  draft answer, which names the entity the second hop needs.
+- **`agent` is second** (0.828) and best with `iterative` on single-hop questions, at similar
+  cost. **`self_ask` and `ircot`** help multi-hop questions (0.643) but their answers draw on their
+  own intermediate steps, so the judge finds more claims the final passages don't support
+  (faithfulness ~0.7; 12 of 16 and 13 of 18 such answers were still correct). `ircot` is the
+  cheapest multi-step pipeline, but an answer taken from its "So the answer is:" step has no
+  citations (4 of 57 answers cite).
+- **`self_rag` helps single-hop questions only**: it filters passages it judges irrelevant, which
+  drops half-relevant multi-hop evidence (recall 0.625), like the LLM compressor.
+- **`multi_query` does not help**: rewrites of the whole question still look for one fact.
+- `ircot` and `agent` were scored question by question (the same `evaluate` and judge): Claude
+  occasionally declines a request with `stop_reason: "refusal"`, which raises and stops a whole
+  `evaluate` run. `ircot` had one such question (scored as wrong); `agent` had none in the
+  scored run.

@@ -21,6 +21,9 @@ change the API).
 - Answer-quality baselines with `claude-haiku-5-5` and the LLM judge in the three example sets'
   READMEs: the LLM reranker is the best option on the long set, `multimodal.describe` makes
   images and equations answerable, and LLM compression hurts multi-hop questions.
+- `scripts/answer_baselines.py` runs the multi-step pipelines on the long set
+  (`long/multi_query`, `iterative`, `self_ask`, `ircot`, `self_rag`, `agent`). `iterative` is
+  the best setting measured there: judged correctness 0.621 → 0.897.
 
 ### Changed
 
@@ -30,6 +33,9 @@ change the API).
 
 - `scripts/answer_baselines.py` showed no judged-correctness column (it looked for
   `correctness`; the metric is `judge_correct`) and now also shows `citation_support`.
+- `ircot` with Claude: the model declined 56 of 58 questions in the evaluation set
+  (`stop_reason: "refusal"`) because the prompt asked for its "thoughts" and "reasoning". The
+  prompt now asks for steps toward the answer, and declines are rare (1 in 58).
 
 ## [0.1.0]
 
