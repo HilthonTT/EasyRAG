@@ -1,8 +1,9 @@
 # ruff: noqa: E501  (SVG markup templates)
 """Generate the logo and the README banners in assets/, as SVG and PNG.
 
-The index is one solid cube with a magnifying glass cut out of it; the corner seen through the lens
-is a smaller cube, the retrieved chunk. Black and white only.
+The mark is a stack of three documents, the corpus, with a magnifying glass cut out of the front page.
+Colors and style follow Rubigo (github.com/HilthonTT/rubigo): dark slate, white and cool greys, in
+solid flat shapes.
 
 Run: uv run python scripts/make_logo.py
 The PNGs are screenshots taken by headless Chrome, Chromium or Edge; set CHROME to its path if it
@@ -20,22 +21,18 @@ from pathlib import Path
 OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / "assets"
 
 THEMES = {
-    # faces: top, left, right
+    # sheets: front, middle, back
     "light": dict(
-        bg="#FFFFFF", ink="#0A0A0A", muted="#5C5C5C", faces=("#525252", "#0A0A0A", "#2E2E2E")
+        bg="#FFFFFF", ink="#14171C", muted="#5B6472", sheets=("#14171C", "#4A5361", "#8A93A1")
     ),
     "dark": dict(
-        bg="#0A0A0A", ink="#FFFFFF", muted="#A3A3A3", faces=("#FFFFFF", "#B0B0B0", "#DCDCDC")
+        bg="#14171C", ink="#FFFFFF", muted="#A3ABB8", sheets=("#FFFFFF", "#DCE0E7", "#B4BCC8")
     ),
 }
 
 
 def f(v):
     return f"{v:.2f}".rstrip("0").rstrip(".")
-
-
-def pts(p):
-    return " ".join(f"{f(x)},{f(y)}" for x, y in p)
 
 
 def rounded(p, d):
@@ -51,22 +48,44 @@ def rounded(p, d):
 
 
 def mark(cx, cy, r, t):
-    """The cube, a hexagon of circumradius r around (cx, cy), with the magnifying glass cut out."""
-    hexagon = [
-        (cx + r * math.sin(math.radians(a)), cy - r * math.cos(math.radians(a)))
-        for a in range(0, 360, 60)
-    ]
-    n, ne, se, s, _, nw = hexagon
-    top, left, right = t["faces"]
-    lens, d = 0.4 * r, math.sqrt(0.5) * r
-    handle = f"M{f(cx + 0.5 * d)},{f(cy + 0.5 * d)} L{f(cx + 0.74 * d)},{f(cy + 0.74 * d)}"
-    return f"""<clipPath id="cube"><path d="{rounded(hexagon, 0.12 * r)}"/></clipPath>
-  <g clip-path="url(#cube)">
-    <polygon points="{pts(hexagon)}" fill="{left}"/>
-    <polygon points="{pts([n, ne, (cx, cy), nw])}" fill="{top}"/>
-    <polygon points="{pts([ne, se, s, (cx, cy)])}" fill="{right}"/>
-  </g>
-  <circle cx="{f(cx)}" cy="{f(cy)}" r="{f(lens)}" fill="none" stroke="{t["bg"]}" stroke-width="{f(0.12 * r)}"/>
+    """The stack of documents, 2r high and centered on (cx, cy), with the magnifying glass cut out."""
+    step, fold = 0.2 * r, 0.42 * r  # offset between sheets, size of the folded corner
+    w, h = 1.3 * r, 1.6 * r
+    x, y = cx - (w + 2 * step) / 2, cy + r - h  # top left of the front sheet
+    front, middle, back = t["sheets"]
+
+    def outline(i):  # of the i-th sheet from the front
+        left, top = x + i * step, y - i * step
+        right, bottom = left + w, top + h
+        corners = [
+            (left, top),
+            (right - fold, top),
+            (right, top + fold),
+            (right, bottom),
+            (left, bottom),
+        ]
+        return rounded(corners, 0.12 * r)
+
+    def sheet(i, fill):  # edged in the background color, to part it from the sheet behind
+        return (
+            f'<path d="{outline(i)}" fill="{fill}" stroke="{t["bg"]}" '
+            f'stroke-width="{f(0.14 * r)}" paint-order="stroke"/>'
+        )
+
+    # The folded corner: a square with a rounded inner corner, clipped to the sheet.
+    fx, fy, c = x + w - fold, y + fold, 0.08 * r
+    flap = (
+        f"M{f(fx)},{f(y)} V{f(fy - c)} Q{f(fx)},{f(fy)} {f(fx + c)},{f(fy)} H{f(x + w)} V{f(y)} Z"
+    )
+    lx, ly, lens = x + 0.56 * r, y + 0.77 * r, 0.32 * r
+    d = math.sqrt(0.5) * r
+    handle = f"M{f(lx + 0.42 * d)},{f(ly + 0.42 * d)} L{f(lx + 0.72 * d)},{f(ly + 0.72 * d)}"
+    return f"""<clipPath id="page"><path d="{outline(0)}"/></clipPath>
+  {sheet(2, back)}
+  {sheet(1, middle)}
+  {sheet(0, front)}
+  <path d="{flap}" fill="{back}" clip-path="url(#page)"/>
+  <circle cx="{f(lx)}" cy="{f(ly)}" r="{f(lens)}" fill="none" stroke="{t["bg"]}" stroke-width="{f(0.13 * r)}"/>
   <path d="{handle}" stroke="{t["bg"]}" stroke-width="{f(0.17 * r)}" stroke-linecap="round"/>"""
 
 
