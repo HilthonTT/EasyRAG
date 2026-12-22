@@ -727,3 +727,14 @@ def test_providers_stream_images(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert calls[0]["messages"][0]["content"][0]["source"]["data"] == "AQ=="
     assert calls[1]["messages"][0]["content"][1]["image_url"]["url"].endswith("AQ==")
+
+
+def test_prune_media_keeps_files_it_did_not_write(tmp_path: Path) -> None:
+    unused = tmp_path / f"{'a' * 24}.png"
+    interrupted = tmp_path / f".{'b' * 24}.png.tmp"
+    own = [tmp_path / "holiday.png", tmp_path / "notes.txt"]
+    for path in (unused, interrupted, *own):
+        path.write_bytes(b"x")
+
+    assert prune_media(tmp_path, []) == 2
+    assert sorted(tmp_path.iterdir()) == sorted(own)

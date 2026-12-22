@@ -456,8 +456,16 @@ def save_media(data: bytes, suffix: str, options: ElementOptions) -> Path | None
     return path
 
 
+# The names `save_media` gives its files (and its temporary ones): a content hash.
+_MEDIA_NAME = re.compile(r"\.?[0-9a-f]{24}\.(?:png|jpe?g|gif|webp)(?:\.tmp)?")
+
+
 def prune_media(media_dir: str | Path, chunks: Iterable[Chunk]) -> int:
-    """Delete images in `media_dir` that no chunk refers to any more; returns how many."""
+    """Delete images in `media_dir` that no chunk refers to any more; returns how many.
+
+    Only files named the way `save_media` names them are touched: `multimodal.media_dir` may
+    point at a folder that also holds the user's own files.
+    """
     media_dir = Path(media_dir)
     if not media_dir.is_dir():
         return 0
@@ -468,7 +476,9 @@ def prune_media(media_dir: str | Path, chunks: Iterable[Chunk]) -> int:
     }
     removed = 0
     for file in media_dir.iterdir():
-        if file.is_file() and os.path.normcase(os.path.abspath(file)) not in used:
+        if not _MEDIA_NAME.fullmatch(file.name) or not file.is_file():
+            continue
+        if os.path.normcase(os.path.abspath(file)) not in used:
             file.unlink(missing_ok=True)
             removed += 1
     return removed
