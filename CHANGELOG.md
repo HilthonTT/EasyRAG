@@ -36,6 +36,23 @@ change the API).
 - `ircot` with Claude: the model declined 56 of 58 questions in the evaluation set
   (`stop_reason: "refusal"`) because the prompt asked for its "thoughts" and "reasoning". The
   prompt now asks for steps toward the answer, and declines are rare (1 in 58).
+- `easyrag index` and `remove` deleted every unused file in `multimodal.media_dir`, including
+  files EasyRAG had not written. Now only its own images are pruned.
+- HTML tables read as elements lost cells when `</td>` or `</tr>` was left out (valid HTML), lost
+  the whole table when the file ended inside it, and took in the text of scripts and styles.
+- JPEGs with more than 64 KB of metadata were skipped, tables inside indented, nested or unclosed
+  code blocks were extracted, and one undecodable image made a whole PDF fail to load.
+- `easyrag index <file>` reports a corrupt file instead of crashing, and refuses images, Office
+  files and other binaries it cannot read instead of indexing them as garbage text.
+- `easyrag chat` keeps the session when an answer fails (a declined request, a network error).
+- `multi_query` cut a leading decimal from a query ("3.5 inch" became "5 inch"), and `self_rag`
+  read "none of the 4 passages" as "passage 4 is relevant".
+- The LLM cache replayed Ollama answers made with another `max_tokens`. Cached Ollama answers are
+  made again once.
+- `contains_answer` matches whole words: "30" no longer counts as found in "300 days". The
+  recorded baselines were measured with the old, more lenient rule.
+- Hybrid search no longer pads its results with those of a retriever whose weight is 0
+  (`retriever.keyword_weight` 0 or 1).
 
 ### Security
 
