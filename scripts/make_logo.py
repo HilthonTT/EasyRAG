@@ -1,14 +1,15 @@
 # ruff: noqa: E501  (SVG markup templates)
 """Generate the logo and the README banners in assets/, as SVG and PNG.
 
-The index is a slab of chunk cubes; the retrieved chunk lifts off it in blue. Flat faces with
-gaps instead of outlines, so the mark still reads as a favicon.
+The index is one solid block; the retrieved chunk lifts out of it, leaving its socket behind. Black
+and white only: the chunk has the strongest contrast, the index recedes in greys.
 
 Run: uv run python scripts/make_logo.py
 The PNGs are screenshots taken by headless Chrome, Chromium or Edge; set CHROME to its path if it
 isn't found. Without a browser only the SVGs are written.
 """
 
+import math
 import os
 import shutil
 import subprocess
@@ -21,31 +22,26 @@ K = 0.8660254
 
 THEMES = {
     "light": dict(
-        bg="#F8FAFC",
-        ink="#0F172A",
-        top="#64748B",
-        left="#475569",
-        right="#334155",
-        print="#93C5FD",
-        dots="#E2E8F0",
-        muted="#526077",
+        bg="#FFFFFF",
+        ink="#0A0A0A",
+        chunk=("#525252", "#262626", "#0A0A0A"),  # top, left, right
+        index=("#D4D4D4", "#B0B0B0", "#8F8F8F"),
+        dots="#E8E8E8",
+        muted="#5C5C5C",
         chip="#FFFFFF",
-        line="#CBD5E1",
+        line="#D4D4D4",
     ),
     "dark": dict(
-        bg="#0E1525",
-        ink="#F1F5F9",
-        top="#E2E8F0",
-        left="#94A3B8",
-        right="#64748B",
-        print="#7DB2F8",
-        dots="#1C2639",
-        muted="#94A3B8",
-        chip="#172033",
-        line="#334155",
+        bg="#0A0A0A",
+        ink="#FAFAFA",
+        chunk=("#FFFFFF", "#D6D6D6", "#A8A8A8"),
+        index=("#7A7A7A", "#5C5C5C", "#454545"),
+        dots="#1F1F1F",
+        muted="#A3A3A3",
+        chip="#141414",
+        line="#383838",
     ),
 }
-ACCENT = dict(top="#60A5FA", left="#2563EB", right="#1E40AF")
 
 
 def f(v):
@@ -56,30 +52,56 @@ def pts(p):
     return " ".join(f"{f(x)},{f(y)}" for x, y in p)
 
 
-def cube(cx, cy, s, faces, gap, gap_width):
-    """Isometric cube; (cx, cy) is the centre vertex where the three faces meet. Its faces are
-    edged in the background colour, which leaves an even gap between touching cubes."""
-    h = s * K
-    top = [(cx, cy - s), (cx + h, cy - s / 2), (cx, cy), (cx - h, cy - s / 2)]
-    left = [(cx - h, cy - s / 2), (cx, cy), (cx, cy + s), (cx - h, cy + s / 2)]
-    right = [(cx, cy), (cx + h, cy - s / 2), (cx + h, cy + s / 2), (cx, cy + s)]
-    edge = f'stroke="{gap}" stroke-width="{f(gap_width)}" stroke-linejoin="round"'
-    return "\n    ".join(
-        f'<polygon points="{pts(face)}" fill="{faces[name]}" {edge}/>'
-        for name, face in (("top", top), ("left", left), ("right", right))
-    )
+def inset(p, d):
+    """The convex polygon p (clockwise on screen) with every edge moved inwards by d."""
+    lines = []
+    for (x1, y1), (x2, y2) in zip(p, p[1:] + p[:1], strict=True):
+        length = math.hypot(x2 - x1, y2 - y1)
+        nx, ny = (y1 - y2) / length, (x2 - x1) / length
+        lines.append((nx, ny, nx * x1 + ny * y1 + d))
+    out = []
+    for (a, b, c), (a2, b2, c2) in zip(lines[-1:] + lines[:-1], lines, strict=True):
+        det = a * b2 - a2 * b
+        out.append(((c * b2 - c2 * b) / det, (a * c2 - a2 * c) / det))
+    return out
 
 
-def mark(cx, cy, s, t, gap_width):
-    """The index, a 2 x 2 slab whose top face is centred on (cx, cy), and the retrieved chunk
-    hovering over the print it left. Spans 4 * K * s across, from cy - 2.5 s to cy + 2 s."""
-    h = s * K
-    slab = [(cx, cy), (cx - h, cy + s / 2), (cx + h, cy + s / 2), (cx, cy + s)]  # back to front
-    parts = [cube(x, y, s, t, t["bg"], gap_width) for x, y in slab]
-    w = 0.8  # the print, a little smaller than the chunk
-    diamond = [(cx, cy - w * s / 2), (cx + w * h, cy), (cx, cy + w * s / 2), (cx - w * h, cy)]
-    parts.append(f'<polygon points="{pts(diamond)}" fill="{t["print"]}"/>')
-    parts.append(cube(cx, cy - 1.5 * s, s, ACCENT, t["bg"], gap_width))
+def block(cx, cy, w, h, faces, gap, r):
+    """Isometric block with a w x w top centred on (cx, cy) and height h. The faces are gap apart
+    and have corners of radius r."""
+    x, y = w * K, w / 2
+    top = [(cx, cy - y), (cx + x, cy), (cx, cy + y), (cx - x, cy)]
+    left = [(cx - x, cy), (cx, cy + y), (cx, cy + y + h), (cx - x, cy + h)]
+    right = [(cx, cy + y), (cx + x, cy), (cx + x, cy + h), (cx, cy + y + h)]
+    return [
+        f'<polygon points="{pts(inset(face, gap / 2 + r))}" fill="{fill}" stroke="{fill}" '
+        f'stroke-width="{f(2 * r)}" stroke-linejoin="round"/>'
+        for face, fill in zip((top, left, right), faces, strict=True)
+    ]
+
+
+def mark(cx, cy, s, t, gap):
+    """The index, a block with its top centred on (cx, cy), and the chunk hovering over its
+    socket. Spans 4 * K * s across, from cy - 2.75 s to cy + 1.95 s."""
+    x, r, lift = s * K, s * 0.045, cy - 2.25 * s
+    w = 0.84  # the socket, the size of the chunk without the gaps around it
+    socket = [(cx, cy - w * s / 2), (cx + w * x, cy), (cx, cy + w * s / 2), (cx - w * x, cy)]
+    # The chunk's outline in the background colour keeps it clear of the index behind it.
+    outline = [
+        (cx, lift - s / 2),
+        (cx + x, lift),
+        (cx + x, lift + s),
+        (cx, lift + 1.5 * s),
+        (cx - x, lift + s),
+        (cx - x, lift),
+    ]
+    parts = [
+        *block(cx, cy, 2 * s, 0.95 * s, t["index"], gap, r),
+        f'<polygon points="{pts(socket)}" fill="{t["bg"]}"/>',
+        f'<polygon points="{pts(outline)}" fill="{t["bg"]}" stroke="{t["bg"]}" '
+        f'stroke-width="{f(gap)}" stroke-linejoin="round"/>',
+        *block(cx, lift, s, s, t["chunk"], gap, r),
+    ]
     return "\n    ".join(parts)
 
 
@@ -87,10 +109,10 @@ def logo():
     t = THEMES["dark"]
     return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="256" height="256" role="img" aria-label="EasyRAG logo">
   <title>EasyRAG</title>
-  <!-- Generated by scripts/make_logo.py: the retrieved chunk lifts off the index in blue. -->
-  <rect width="300" height="300" rx="62" fill="{t["bg"]}"/>
+  <!-- Generated by scripts/make_logo.py: the retrieved chunk lifts out of the index. -->
+  <rect width="300" height="300" rx="66" fill="{t["bg"]}"/>
   <g>
-    {mark(150, 162, 51, t, 5)}
+    {mark(150, 170, 51, t, 7)}
   </g>
 </svg>
 '''
@@ -111,11 +133,11 @@ def banner(name):
     for i, st in enumerate(stages):
         w = 22 + len(st) * 14.5
         hot = st == "retrieve"
-        fill = ACCENT["left"] if hot else t["chip"]
-        col = "#FFFFFF" if hot else t["ink"]
+        fill = t["ink"] if hot else t["chip"]
+        col = t["bg"] if hot else t["ink"]
         chips.append(
             f'<rect x="{f(x)}" y="352" width="{f(w)}" height="44" rx="10" fill="{fill}" '
-            f'stroke="{ACCENT["left"] if hot else t["line"]}" stroke-width="2.5"/>'
+            f'stroke="{t["ink"] if hot else t["line"]}" stroke-width="2.5"/>'
         )
         chips.append(
             f'<text x="{f(x + w / 2)}" y="381" text-anchor="middle" font-family="{mono}" '
@@ -136,11 +158,11 @@ def banner(name):
   <g fill="{t["dots"]}">{"".join(dots)}</g>
   <rect x="14" y="14" width="{W - 28}" height="{H - 28}" rx="28" fill="none" stroke="{t["line"]}" stroke-width="3"/>
   <g>
-    {mark(290, 270, 82, t, 7)}
+    {mark(290, 282, 80, t, 10)}
   </g>
   <text x="556" y="230" font-family="{sans}" font-size="150" font-weight="800" fill="{t["ink"]}" textLength="345" lengthAdjust="spacingAndGlyphs">Easy</text>
-  <rect x="918" y="104" width="352" height="150" rx="18" fill="{ACCENT["left"]}"/>
-  <text x="943" y="230" font-family="{sans}" font-size="150" font-weight="800" fill="#FFFFFF" textLength="302" lengthAdjust="spacingAndGlyphs">RAG</text>
+  <rect x="918" y="104" width="352" height="150" rx="18" fill="{t["ink"]}"/>
+  <text x="943" y="230" font-family="{sans}" font-size="150" font-weight="800" fill="{t["bg"]}" textLength="302" lengthAdjust="spacingAndGlyphs">RAG</text>
   <text x="560" y="310" font-family="{sans}" font-size="33" font-weight="600" fill="{t["muted"]}" textLength="700" lengthAdjust="spacingAndGlyphs">Modular retrieval-augmented generation in Python</text>
   {"".join(chips)}
 </svg>
