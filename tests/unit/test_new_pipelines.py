@@ -2,6 +2,7 @@
 
 from easyrag import AgentPipeline, Config, Document, SelfRAGPipeline, StepBackPipeline
 from easyrag.generators import BaseGenerator
+from easyrag.pipelines import MultiQueryPipeline
 
 
 class _ScriptedGenerator(BaseGenerator):
@@ -225,3 +226,21 @@ def test_agent_parse_action() -> None:
     assert parse("action: Finish[multi\nline]") == ("finish", "multi\nline")
     assert parse("Action: lookup[x]") is None
     assert parse("no action") is None
+
+
+def test_self_rag_none_may_mention_a_number() -> None:
+    parse = SelfRAGPipeline._parse_relevant
+    assert parse("Relevant: none of the 4 passages", 4) == set()
+    assert parse("**Relevant:** none", 4) == set()
+    assert parse("Relevant: 1, 3", 4) == {1, 3}
+
+
+def test_multi_query_keeps_a_leading_number() -> None:
+    raw = "3.5 inch drive warranty\n1. drive warranty\n2)disk guarantee\n- -5 degree limit"
+    assert MultiQueryPipeline._parse_queries(raw, "q", 5) == [
+        "q",
+        "3.5 inch drive warranty",
+        "drive warranty",
+        "disk guarantee",
+        "-5 degree limit",
+    ]

@@ -121,6 +121,8 @@ class SelfRAGPipeline(BasePipeline):
         if match is None:
             return None
         text = match.group(1)
+        if re.match(r"\W*none\b", text, re.IGNORECASE):  # also "none of the 4 passages"
+            return set()
         numbers = {int(x) for x in re.findall(r"\d+", text)}
         if not numbers:
             return set() if "none" in text.lower() else None

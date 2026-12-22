@@ -9,8 +9,8 @@ from easyrag.prompts import MULTI_QUERY_SYSTEM_PROMPT
 from easyrag.retrievers.hybrid import reciprocal_rank_fusion
 from easyrag.schema import RAGResponse, RetrievedChunk
 
-# "1. ", "2) ", "- ", "* ", "• " at the start of a line.
-_LIST_MARKER = re.compile(r"^\s*(?:\d+[.)]|[-*•])\s*")
+# "1. ", "2) ", "- ", "* ", "• " at the start of a line, but not the "3." of "3.5 inch drives".
+_LIST_MARKER = re.compile(r"^\s*(?:\d+[.)]|[-*•])(?!\d)\s*")
 
 
 class MultiQueryPipeline(NaiveRAGPipeline):
