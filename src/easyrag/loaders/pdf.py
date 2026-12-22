@@ -54,7 +54,7 @@ class PDFLoader(BaseLoader):
     ) -> None:
         try:
             page_images = list(page.images)  # type: ignore[attr-defined]
-        except (ImportError, OSError, ValueError) as e:  # no Pillow, or an undecodable image
+        except Exception as e:  # no Pillow, or an image pypdf cannot decode (many error types)
             warnings.warn(f"{self.path} p.{page_number}: images skipped ({e})", stacklevel=3)
             return
         # "Figure 2: ..." lines of the page, given to its images in order

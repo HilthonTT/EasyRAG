@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import json
 import struct
+import sys
 import zipfile
 import zlib
 from collections.abc import Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from xml.etree import ElementTree as ET
 
@@ -22,6 +24,7 @@ from easyrag.factory import build_components, build_loader
 from easyrag.generators.base import BaseGenerator, ImageInput
 from easyrag.loaders import DirectoryLoader, DocxLoader, HTMLLoader, TextLoader
 from easyrag.loaders.omml import omml_to_latex
+from easyrag.loaders.pdf import PDFLoader
 from easyrag.multimodal import (
     DESCRIPTION_KEY,
     IMAGE_PATH_KEY,
@@ -29,9 +32,11 @@ from easyrag.multimodal import (
     ElementCollector,
     ElementOptions,
     element_pieces,
+    extract_markdown,
     image_dimensions,
     prune_media,
     save_media,
+    usable_image,
 )
 from easyrag.pipelines import NaiveRAGPipeline
 from easyrag.retrievers import BM25Retriever
@@ -738,3 +743,61 @@ def test_prune_media_keeps_files_it_did_not_write(tmp_path: Path) -> None:
 
     assert prune_media(tmp_path, []) == 2
     assert sorted(tmp_path.iterdir()) == sorted(own)
+
+
+def test_jpeg_with_a_long_header_is_usable(tmp_path: Path) -> None:
+    profile = b"\xff\xe2" + struct.pack(">H", 60000) + b"\x00" * 59998
+    jpeg = b"\xff\xd8" + profile * 2 + b"\xff"  # and a padding byte before the next marker
+    jpeg += b"\xff\xc0" + struct.pack(">HBHH", 11, 8, 600, 800) + b"\x00" * 6
+    photo = tmp_path / "photo.jpg"
+    photo.write_bytes(jpeg)
+
+    assert image_dimensions(jpeg) == (800, 600)
+    assert usable_image(photo, 32)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "- item\n\n  ```\n{table}\n  ```",  # indented, in a list
+        "```\n~~~\n{table}\n```",  # another fence inside
+        "````\n```\n{table}\n```\n````",
+        "```\n{table}",  # never closed
+    ],
+)
+def test_tables_in_code_blocks_are_left_alone(code: str) -> None:
+    collector = ElementCollector({})
+    text = code.format(table="| a | b |\n|---|---|\n| 1 | 2 |")
+    assert extract_markdown(text, collector, ALL) == text
+    assert collector.documents == []
+
+
+def test_tables_around_code_blocks_are_extracted() -> None:
+    table = "| a | b |\n|---|---|\n| 1 | 2 |"
+    collector = ElementCollector({})
+    text = f"{table}\n\n```sh\nls | wc\n```\n\n{table}\n"
+    assert extract_markdown(text, collector, ALL) == (
+        "[Table 1]\n\n```sh\nls | wc\n```\n\n[Table 2]\n"
+    )
+
+
+def test_pdf_keeps_its_text_when_an_image_cannot_be_decoded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Page:
+        def extract_text(self) -> str:
+            return "Page text"
+
+        @property
+        def images(self) -> list[Any]:
+            raise KeyError("/ColorSpace")
+
+    class Reader:
+        def __init__(self, path: str) -> None:
+            self.pages = [Page()]
+
+    monkeypatch.setitem(sys.modules, "pypdf", SimpleNamespace(PdfReader=Reader))
+    options = ElementOptions(images=True, media_dir=tmp_path / "media")
+    with pytest.warns(UserWarning, match="images skipped"):
+        documents = PDFLoader(tmp_path / "x.pdf", options).load()
+    assert [d.content for d in documents] == ["Page text"]

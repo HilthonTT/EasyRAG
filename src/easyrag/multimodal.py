@@ -182,7 +182,13 @@ class ElementCollector:
 
 # --- Markdown (also used on text extracted from HTML) ----------------------------------------
 
-_FENCE = re.compile(r"^(?:```|~~~).*?^(?:```|~~~)[^\n]*$", re.MULTILINE | re.DOTALL)
+# A fenced code block: possibly indented (in a list), closed by at least as many of the same
+# characters, or running to the end of the text.
+_FENCE = re.compile(
+    r"^[ \t]*(?P<fence>`{3,}(?=[^`\n]*$)|~{3,})[^\n]*\n"
+    r".*?(?:^[ \t]*(?P=fence)[`~]*[ \t]*$|\Z)",
+    re.MULTILINE | re.DOTALL,
+)
 _TABLE_SEPARATOR = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$")
 _DISPLAY_MATH = re.compile(
     r"\$\$(?P<a>.+?)\$\$"
@@ -386,6 +392,9 @@ def _jpeg_dimensions(data: bytes) -> tuple[int, int] | None:
         if data[i] != 0xFF:
             return None
         marker = data[i + 1]
+        if marker == 0xFF:  # padding before a marker
+            i += 1
+            continue
         if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:  # no length field
             i += 2
             continue
@@ -422,11 +431,11 @@ def usable_image(path: Path, min_size: int) -> bool:
     try:
         if path.stat().st_size > MAX_IMAGE_BYTES:
             return False
-        with open(path, "rb") as f:
-            head = f.read(64 * 1024)
+        # All of it: a JPEG's size may come after 100s of KB of EXIF, thumbnail and color profile
+        data = path.read_bytes()
     except OSError:
         return False
-    return _big_enough(head, min_size)
+    return _big_enough(data, min_size)
 
 
 def _big_enough(data: bytes, min_size: int) -> bool:
