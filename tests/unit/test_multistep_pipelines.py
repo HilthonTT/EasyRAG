@@ -122,13 +122,48 @@ def test_ircot_extract_answer() -> None:
     assert IRCOTPipeline._extract_answer("So the answer is unclear.") is None
 
 
-def test_iterative_records_each_round(sample_documents: list[Document]) -> None:
-    pipeline = IterativeRAGPipeline.from_config(Config(), max_iterations=2)
-    pipeline.index(sample_documents)
+def _iterative(
+    generator: BaseGenerator, documents: list[Document], top_k: int, max_iterations: int
+) -> IterativeRAGPipeline:
+    config = Config.from_dict({"retriever": {"method": "bm25", "top_k": top_k}})
+    pipeline = IterativeRAGPipeline.from_config(
+        config, generator=generator, max_iterations=max_iterations
+    )
+    pipeline.index(documents)
+    return pipeline
 
-    response = pipeline.run("What is the capital of France?")
 
-    assert len(response.metadata["iterations"]) == 2
+HOPS = [
+    Document("Nimbus is built by the Platform team.", {"source": "nimbus.md"}),
+    Document("The Platform team is led by Ada.", {"source": "platform.md"}),
+]
+
+
+def test_iterative_goes_on_while_new_passages_turn_up() -> None:
+    generator = _ScriptedGenerator(["The Platform team, led by Ada", "Ada [1]"])
+    pipeline = _iterative(generator, HOPS, top_k=1, max_iterations=2)
+
+    response = pipeline.run("Who builds Nimbus?")
+
+    assert [i["answer"] for i in response.metadata["iterations"]] == [
+        "The Platform team, led by Ada",
+        "Ada [1]",
+    ]
+    assert response.answer == "Ada [1]"
+    assert [c.chunk.source for c in response.contexts] == ["platform.md"]
+
+
+def test_iterative_stops_when_a_round_finds_the_same_passages() -> None:
+    # The second search ranks the passages the other way round, but finds nothing new
+    generator = _ScriptedGenerator(["The Platform team, led by Ada [1]"])
+    pipeline = _iterative(generator, HOPS, top_k=2, max_iterations=3)
+
+    response = pipeline.run("Who builds Nimbus, which team?")
+
+    assert response.answer == "The Platform team, led by Ada [1]"
+    assert len(generator.prompts) == len(response.metadata["iterations"]) == 1
+    # The order the answer's citations refer to
+    assert [c.chunk.source for c in response.contexts] == ["nimbus.md", "platform.md"]
 
 
 def test_merge_contexts_dedupes_and_keeps_best_score() -> None:

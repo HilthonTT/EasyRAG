@@ -27,6 +27,8 @@ change the API).
 
 ### Changed
 
+- The `iterative` pipeline stops before `max_iterations` when a round finds the same passages as
+  the one before, which saves LLM calls. The recorded baselines always ran every round.
 - One failed question (a declined request, a timeout) no longer stops an evaluation: its answer
   scores 0 and the report says why (`EvalReport.failed`). A failed judge call only leaves out that
   metric (`EvalReport.ungraded`). `evaluate` raises `RuntimeError` if every question fails.

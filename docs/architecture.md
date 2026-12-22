@@ -84,7 +84,7 @@ wrappers); `save` / `load` persist each leaf vector retriever's store and rebuil
 | `hyde`          | `HyDEPipeline`         | Search with an LLM-written hypothetical answer |
 | `multi_query`   | `MultiQueryPipeline`   | Search with the question and `num_queries` LLM rewrites, fused by rank |
 | `step_back`     | `StepBackPipeline`     | Also search an LLM-written, more generic "step-back" question, fused by rank |
-| `iterative`     | `IterativeRAGPipeline` | Re-retrieve with the question plus the previous answer, `max_iterations` rounds |
+| `iterative`     | `IterativeRAGPipeline` | Re-retrieve with the question plus the previous answer, up to `max_iterations` rounds; stops once the passages stay the same |
 | `self_ask`      | `SelfAskPipeline`      | The model asks follow-up questions, each answered from retrieval |
 | `ircot`         | `IRCOTPipeline`        | One reasoning sentence per step, each used as the next search query |
 | `self_rag`      | `SelfRAGPipeline`      | Decide whether to retrieve, drop irrelevant passages, check support, retry with a rewritten query |

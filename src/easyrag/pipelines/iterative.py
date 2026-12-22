@@ -5,7 +5,7 @@ from typing import Any
 from easyrag.config import Config
 from easyrag.pipelines.base import BasePipeline
 from easyrag.prompts import ITERATIVE_QUERY_TEMPLATE, build_rag_prompt
-from easyrag.schema import RAGResponse
+from easyrag.schema import RAGResponse, RetrievedChunk
 
 
 class IterativeRAGPipeline(BasePipeline):
@@ -13,6 +13,9 @@ class IterativeRAGPipeline(BasePipeline):
 
     Each round retrieves with the question plus the previous answer, so facts surfaced in one round
     pull in the passages needed for the next. Helps on multi-hop questions.
+
+    At most `max_iterations` rounds: it stops early, without writing another answer, once a round
+    finds the same passages as the one before, as the model has already answered from those.
     """
 
     retrieval_needs_generation = True
@@ -27,18 +30,27 @@ class IterativeRAGPipeline(BasePipeline):
 
     def run(self, question: str) -> RAGResponse:
         answer = ""
-        contexts = []
-        history = []
+        contexts: list[RetrievedChunk] = []
+        history: list[dict[str, str]] = []
         for _ in range(self.max_iterations):
             query = (
                 ITERATIVE_QUERY_TEMPLATE.format(question=question, previous_answer=answer)
                 if answer
                 else question
             )
-            contexts = self.retrieve(query, question)
+            found = self.retrieve(query, question)
+            # Any order: the longer query often only reorders them. The answer's [n] citations
+            # follow the order it was written from, so keep those contexts.
+            if history and _passages(found) == _passages(contexts):
+                break
+            contexts = found
             prompt = build_rag_prompt(question, contexts, self.prompt_template)
             answer = self.generate_answer(prompt, contexts)
             history.append({"query": query, "answer": answer})
         return RAGResponse(
             question=question, answer=answer, contexts=contexts, metadata={"iterations": history}
         )
+
+
+def _passages(results: list[RetrievedChunk]) -> set[tuple[str, str]]:
+    return {(r.chunk.id, r.chunk.content) for r in results}  # content: a compressor may trim it
