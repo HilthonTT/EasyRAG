@@ -20,6 +20,8 @@ _BLOCK_TAGS = {
     "blockquote", "section", "article", "main", "aside", "header",
     "h1", "h2", "h3", "h4", "h5", "h6",
 }  # fmt: skip
+# Handled the same way inside a table being read as an element as anywhere else.
+_NEVER_CELL_TEXT = _SKIP_TAGS | {"svg", "title"}
 _TEX_ENCODINGS = {"application/x-tex", "tex", "latex", "application/x-latex"}
 
 
@@ -79,9 +81,13 @@ class _TextExtractor(HTMLParser):
                 self._cell.append(" ")
             return True
         if self._table_depth:
+            if tag in _NEVER_CELL_TEXT:
+                return False
             if self._table_depth == 1 and tag == "tr":
+                self._close_cell()
                 self._rows.append([])
             elif self._table_depth == 1 and tag in ("td", "th"):
+                self._close_cell()
                 if not self._rows:
                     self._rows.append([])
                 self._cell = []
@@ -123,13 +129,14 @@ class _TextExtractor(HTMLParser):
                     self.parts.append(f"\n{marker}\n")
             return True
         if self._table_depth:
+            if tag in _NEVER_CELL_TEXT:
+                return False
             if tag == "table":
                 self._table_depth -= 1
                 if self._table_depth == 0:
                     self._end_table()
-            elif self._table_depth == 1 and tag in ("td", "th") and self._cell is not None:
-                self._rows[-1].append("".join(self._cell))
-                self._cell = None
+            elif self._table_depth == 1 and tag in ("td", "th", "tr"):
+                self._close_cell()
             elif self._table_depth == 1 and tag == "caption" and self._caption is not None:
                 self._table_caption = " ".join("".join(self._caption).split())
                 self._caption = None
@@ -145,12 +152,30 @@ class _TextExtractor(HTMLParser):
         if tag == "figure" and self._figure_depth:
             self._figure_depth -= 1
             if not self._figure_depth:
-                for path, caption, surrounding in self._figure_images:
-                    self.parts.append(f"\n{self.collector.image(path, caption, surrounding)}\n")
-                self._figure_images = []
+                self._end_figure()
         return False
 
+    def _end_figure(self) -> None:
+        for path, caption, surrounding in self._figure_images:
+            self.parts.append(f"\n{self.collector.image(path, caption, surrounding)}\n")
+        self._figure_images = []
+
+    def _close_cell(self) -> None:
+        """Add the open cell, if any, to its row. HTML lets </td>, </th> and </tr> be left out,
+        so the next cell or row, or the end of the table, closes it too."""
+        if self._cell is not None:
+            self._rows[-1].append("".join(self._cell))
+            self._cell = None
+
+    def close(self) -> None:
+        super().close()
+        if self._table_depth:  # the file ends inside a table or figure: keep what was read
+            self._table_depth = 0
+            self._end_table()
+        self._end_figure()
+
     def _end_table(self) -> None:
+        self._close_cell()
         rows = [r for r in self._rows if any(c.strip() for c in r)]
         if len(rows) < 2 or max(len(r) for r in rows) < 2:  # a layout table: keep it as text
             for row in rows:

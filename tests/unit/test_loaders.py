@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from easyrag.loaders import DirectoryLoader, HTMLLoader
+from easyrag.multimodal import ElementOptions
 
 
 def test_html_loader_separates_table_cells(tmp_path: Path) -> None:
@@ -44,3 +45,39 @@ def test_html_loader_ignores_svg_titles(tmp_path: Path) -> None:
     doc = HTMLLoader(page).load()[0]
     assert doc.metadata["title"] == "Page"
     assert doc.content == "Hello"
+
+
+def _table_page(tmp_path: Path, html: str) -> list[str]:
+    page = tmp_path / "page.html"
+    page.write_text(html, encoding="utf-8")
+    documents = HTMLLoader(page, elements=ElementOptions(tables=True)).load()
+    return [d.content for d in documents]
+
+
+def test_html_table_elements_allow_omitted_end_tags(tmp_path: Path) -> None:
+    text, table = _table_page(
+        tmp_path, "<table><tr><th>City<th>Staff<tr><td>Oslo<td>12<tr><td>Rome<td>7</table>After"
+    )
+    assert text == "[Table 1]\nAfter"
+    assert table.splitlines()[1:] == [
+        "| City | Staff |",
+        "| --- | --- |",
+        "| Oslo | 12 |",
+        "| Rome | 7 |",
+    ]
+
+
+def test_html_table_elements_leave_out_scripts_styles_and_icon_labels(tmp_path: Path) -> None:
+    text, table = _table_page(
+        tmp_path,
+        "<table><tr><th>A</th><th>B</th></tr>"
+        "<tr><td>1<script>var x;</script></td>"
+        "<td><svg><title>icon</title></svg>2<style>.a{}</style></td></tr></table><p>After</p>",
+    )
+    assert table.splitlines()[-1] == "| 1 | 2 |"
+    assert text == "[Table 1]\nAfter"
+
+
+def test_html_table_cut_off_by_the_end_of_the_file_is_kept(tmp_path: Path) -> None:
+    _, table = _table_page(tmp_path, "<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td>")
+    assert table.splitlines()[-1] == "| 1 | 2 |"
