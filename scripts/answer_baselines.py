@@ -86,7 +86,10 @@ COLUMNS = [
     "judge_correct",
     "faithfulness",
     "citation_support",
+    "failed",
+    "ungraded",
 ]
+COUNTS = ("failed", "ungraded", "tokens", "seconds")  # shown as whole numbers
 
 
 def configure(args: argparse.Namespace, run: Run, index_dir: Path) -> Config:
@@ -148,6 +151,10 @@ def main(argv: list[str] | None = None) -> None:
         summary = dict(report.summary)
         summary["seconds"] = time.perf_counter() - start
         summary["tokens"] = float(report.usage.input_tokens + report.usage.output_tokens)
+        if report.failed:  # counted as wrong answers
+            summary["failed"] = float(len(report.failed))
+        if report.ungraded:  # a judge call failed: that metric is averaged over the others
+            summary["ungraded"] = float(len(report.ungraded))
         (out / f"{slug}.json").write_text(
             json.dumps({"settings": run.settings, **report.to_dict()}, indent=2), encoding="utf-8"
         )
@@ -176,7 +183,7 @@ def table(rows: list[tuple[str, dict[str, float] | str]], args: argparse.Namespa
             value = summary.get(column)
             if value is None:
                 cells.append("")
-            elif column in ("tokens", "seconds"):
+            elif column in COUNTS:
                 cells.append(f"{value:,.0f}")
             else:
                 cells.append(f"{value:.3f}")

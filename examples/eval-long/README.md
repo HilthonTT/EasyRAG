@@ -174,6 +174,6 @@ What this shows:
   drops half-relevant multi-hop evidence (recall 0.625), like the LLM compressor.
 - **`multi_query` does not help**: rewrites of the whole question still look for one fact.
 - `ircot` and `agent` were scored question by question (the same `evaluate` and judge): Claude
-  occasionally declines a request with `stop_reason: "refusal"`, which raises and stops a whole
-  `evaluate` run. `ircot` had one such question (scored as wrong); `agent` had none in the
+  occasionally declines a request with `stop_reason: "refusal"`, which raised and stopped a whole
+  `evaluate` run at the time (it now scores the question as wrong and goes on). `ircot` had one such question (scored as wrong); `agent` had none in the
   scored run.

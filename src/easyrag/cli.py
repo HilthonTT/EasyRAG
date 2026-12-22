@@ -145,9 +145,20 @@ def _main(argv: list[str] | None) -> None:
             )
         except ValueError as e:
             parser.error(str(e))
+        except RuntimeError as e:  # every question failed
+            raise SystemExit(str(e)) from None
         for name, value in report.summary.items():
             print(f"{name:>16}: {value:.3f}")
         print(f"{'questions':>16}: {len(report.results)}")
+        if report.failed:
+            print(f"{'failed':>16}: {len(report.failed)} (answers scored as wrong)")
+        if report.ungraded:
+            print(f"{'ungraded':>16}: {len(report.ungraded)} (a judge call failed)")
+        for r in report.failed:
+            print(f"Failed: {r.example.question}: {r.error}", file=sys.stderr)
+        for r in report.ungraded:
+            why = "; ".join(f"{metric}: {error}" for metric, error in r.ungraded.items())
+            print(f"Ungraded: {r.example.question}: {why}", file=sys.stderr)
         if by_modality := report.summary_by_modality():
             _print_by_modality(by_modality)
         if not args.retrieval_only or report.usage.calls:  # hyde searches with generated text

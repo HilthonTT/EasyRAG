@@ -27,6 +27,9 @@ change the API).
 
 ### Changed
 
+- One failed question (a declined request, a timeout) no longer stops an evaluation: its answer
+  scores 0 and the report says why (`EvalReport.failed`). A failed judge call only leaves out that
+  metric (`EvalReport.ungraded`). `evaluate` raises `RuntimeError` if every question fails.
 - The `all` extra now includes `images` (Pillow, for pictures inside PDFs).
 
 ### Fixed

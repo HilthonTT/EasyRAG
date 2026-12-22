@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath
@@ -42,6 +43,8 @@ class EvalResult:
     judge_reasons: dict[str, str] = field(default_factory=dict)
     usage: Usage = field(default_factory=Usage)  # LLM use answering the question
     judge_usage: Usage = field(default_factory=Usage)  # LLM use grading the answer
+    error: str = ""  # why the pipeline could not answer (a declined request, a timeout, ...)
+    ungraded: dict[str, str] = field(default_factory=dict)  # judge metric -> why it has no score
 
 
 @dataclass
@@ -57,6 +60,16 @@ class EvalReport:
     def judge_usage(self) -> Usage:
         """LLM calls and tokens spent by the judge, summed over all questions."""
         return sum((r.judge_usage for r in self.results), Usage())
+
+    @property
+    def failed(self) -> list[EvalResult]:
+        """The questions the pipeline raised an error on. Their answers count as wrong."""
+        return [r for r in self.results if r.error]
+
+    @property
+    def ungraded(self) -> list[EvalResult]:
+        """The questions with a judge metric missing because the judge raised an error."""
+        return [r for r in self.results if r.ungraded]
 
     @property
     def summary(self) -> dict[str, float]:
@@ -94,6 +107,8 @@ class EvalReport:
                     "retrieved_sources": r.retrieved_sources,
                     "scores": r.scores,
                     "judge_reasons": r.judge_reasons,
+                    **({"error": r.error} if r.error else {}),
+                    **({"ungraded": r.ungraded} if r.ungraded else {}),
                     "usage": asdict(r.usage),
                     "judge_usage": asdict(r.judge_usage),
                 }
@@ -180,6 +195,11 @@ def evaluate(
 
     `workers > 1` answers that many questions at once (in threads), which mostly helps with
     API models where each question waits on the network. Results keep the order of `examples`.
+
+    A question the pipeline fails on (a declined request, a timeout) does not stop the run: its
+    answer scores 0, it has no retrieval scores, and its result says why (`error`). A failed
+    judge call leaves only that metric out (`ungraded`). RuntimeError if every question fails,
+    as with a wrong API key.
     """
     if workers < 1:
         raise ValueError(f"workers must be at least 1, got {workers}")
@@ -194,9 +214,17 @@ def evaluate(
         return _evaluate_one(pipeline, example, generate, judge)
 
     if workers == 1 or len(examples) < 2:
-        return EvalReport([score(e) for e in examples])
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        return EvalReport(map_in_context(pool, score, examples))
+        report = EvalReport([score(e) for e in examples])
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            report = EvalReport(map_in_context(pool, score, examples))
+    if examples and len(report.failed) == len(examples):
+        raise RuntimeError(f"Every question failed; the first with {report.failed[0].error}")
+    return report
+
+
+def _describe(error: Exception) -> str:
+    return f"{type(error).__name__}: {error}"
 
 
 def _evaluate_one(
@@ -206,11 +234,16 @@ def _evaluate_one(
     # run in parallel. Answering and judging are tracked apart, which also works when the judge
     # shares the pipeline's generator.
     with track_usage() as usage:
-        if generate:
-            response = pipeline.run(example.question)
-            contexts, answer = response.contexts, response.answer
-        else:
-            contexts, answer = pipeline.retrieve_for(example.question), ""
+        try:
+            if generate:
+                response = pipeline.run(example.question)
+                contexts, answer = response.contexts, response.answer
+            else:
+                contexts, answer = pipeline.retrieve_for(example.question), ""
+        except Exception as e:  # one failed question must not lose the rest of a (paid) run
+            wrong = ["exact_match", "contains_answer", "f1"] + ["judge_correct"] * bool(judge)
+            zeros = dict.fromkeys(wrong, 0.0) if generate and example.answers else {}
+            return EvalResult(example, "", [], zeros, usage=usage, error=_describe(e))
 
     retrieved = [Path(c.chunk.source).as_posix() for c in contexts]
     scores: dict[str, float] = {}
@@ -229,17 +262,26 @@ def _evaluate_one(
         scores["f1"] = token_f1(answer, example.answers)
     if generate and (validity := citation_validity(answer, len(contexts))) is not None:
         scores["citation_valid"] = validity
+    ungraded: dict[str, str] = {}
+
+    def grade(metric: str, ask: Callable[[], tuple[float, str] | None]) -> None:
+        try:
+            graded = ask()
+        except Exception as e:
+            ungraded[metric] = _describe(e)
+            return
+        if graded is not None:
+            scores[metric], reasons[metric] = graded
+
     with track_usage() as judge_usage:
         if generate and judge is not None:
             if example.answers:
-                scores["judge_correct"], reasons["judge_correct"] = judge.correctness(
-                    example.question,
-                    answer,
-                    example.answers,
+                grade(
+                    "judge_correct",
+                    lambda: judge.correctness(example.question, answer, example.answers),
                 )
-            scores["faithfulness"], reasons["faithfulness"] = judge.faithfulness(
-                answer, format_context(contexts)
-            )
-            if (support := judge.citation_support(answer, contexts)) is not None:
-                scores["citation_support"], reasons["citation_support"] = support
-    return EvalResult(example, answer, retrieved, scores, reasons, usage, judge_usage)
+            grade("faithfulness", lambda: judge.faithfulness(answer, format_context(contexts)))
+            grade("citation_support", lambda: judge.citation_support(answer, contexts))
+    return EvalResult(
+        example, answer, retrieved, scores, reasons, usage, judge_usage, ungraded=ungraded
+    )

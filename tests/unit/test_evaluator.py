@@ -178,3 +178,57 @@ def test_recall_counts_every_source_of_a_multi_hop_question(
     assert result.scores["recall"] == 0.5
     single = EvalExample(sample_documents[0].content[:40], ["x"], sources[:1])
     assert "recall" not in evaluate(pipeline, [single], generate=False).results[0].scores
+
+
+class _FailingGenerator(BaseGenerator):
+    """Declines every prompt that mentions `word`."""
+
+    def __init__(self, word: str, reply: str) -> None:
+        self.word, self.reply = word, reply
+
+    def generate(self, prompt: str, system: str | None = None) -> str:
+        self._record()
+        if self.word in prompt:
+            raise RuntimeError("The model declined to answer this request.")
+        return self.reply
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_a_failed_question_counts_as_wrong_and_the_run_goes_on(
+    sample_documents: list[Document], workers: int
+) -> None:
+    pipeline = _pipeline(NaiveRAGPipeline, sample_documents)
+    pipeline.generator = _FailingGenerator("declined?", "Paris [1]")
+    judge = LLMJudge(StubGenerator('{"score": 1, "reason": "ok"}'))
+    examples = [
+        EvalExample("capital of France, declined?", ["Paris"], ["france.txt"]),
+        EvalExample("What is the capital of France?", ["Paris"], ["france.txt"]),
+    ]
+
+    report = evaluate(pipeline, examples, judge=judge, workers=workers)
+
+    assert [r.example.question for r in report.failed] == ["capital of France, declined?"]
+    assert report.failed[0].error == "RuntimeError: The model declined to answer this request."
+    assert report.failed[0].usage.calls == 1
+    assert report.summary["contains_answer"] == report.summary["judge_correct"] == 0.5
+    assert report.summary["hit_rate"] == 1.0  # not known for the failed one
+    rows = report.to_dict()["results"]
+    assert "declined" in rows[0]["error"] and "error" not in rows[1]
+
+
+def test_evaluate_raises_when_every_question_fails(sample_documents: list[Document]) -> None:
+    pipeline = _pipeline(NaiveRAGPipeline, sample_documents)
+    pipeline.generator = _FailingGenerator("", "")
+    with pytest.raises(RuntimeError, match="Every question failed.*declined"):
+        evaluate(pipeline, [EvalExample("a", ["x"]), EvalExample("b", ["y"])])
+
+
+def test_a_failed_judge_call_leaves_out_only_its_metric(sample_documents: list[Document]) -> None:
+    pipeline = _pipeline(NaiveRAGPipeline, sample_documents)
+    judge = LLMJudge(_FailingGenerator("Context passages:", '{"score": 1, "reason": "ok"}'))
+
+    report = evaluate(pipeline, [EvalExample("capital of France?", ["Paris"])], judge=judge)
+
+    assert report.summary["judge_correct"] == 1.0
+    assert "faithfulness" not in report.summary
+    assert "declined" in report.ungraded[0].ungraded["faithfulness"]

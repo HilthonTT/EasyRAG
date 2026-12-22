@@ -101,3 +101,28 @@ def test_cli_chat_survives_a_failed_answer(
     captured = capsys.readouterr()
     assert "Could not answer: RuntimeError: The model declined" in captured.err
     assert "Paris [1]" in captured.out
+
+
+def test_cli_eval_reports_failed_questions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "france.txt").write_text("Paris is the capital of France.", encoding="utf-8")
+    dataset = tmp_path / "q.jsonl"
+    dataset.write_text(
+        '{"question": "capital?", "answers": ["Paris"]}\n'
+        '{"question": "declined?", "answers": ["Paris"]}\n',
+        encoding="utf-8",
+    )
+
+    def generate(self: EchoGenerator, prompt: str, system: str | None = None) -> str:
+        if "declined?" in prompt:
+            raise RuntimeError("no")
+        return "Paris"
+
+    monkeypatch.setattr(EchoGenerator, "generate", generate)
+    main(["eval", str(dataset), "--docs", str(tmp_path / "france.txt")])
+
+    captured = capsys.readouterr()
+    assert "contains_answer: 0.500" in captured.out
+    assert "failed: 1" in captured.out
+    assert "Failed: declined?: RuntimeError: no" in captured.err
