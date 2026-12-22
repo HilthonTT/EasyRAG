@@ -1,5 +1,5 @@
 from easyrag.embeddings import FakeEmbeddings
-from easyrag.retrievers import BM25Retriever, VectorRetriever
+from easyrag.retrievers import BM25Retriever, HybridRetriever, VectorRetriever
 from easyrag.schema import Chunk, Document
 from easyrag.splitters import CharacterSplitter
 from easyrag.text import tokenize
@@ -44,3 +44,12 @@ def test_rrf_counts_a_chunk_once_per_list() -> None:
         [[RetrievedChunk(a, 1), RetrievedChunk(a, 1)], [RetrievedChunk(b, 1)]]
     )
     assert fused[0].score == fused[1].score
+
+
+def test_hybrid_leaves_out_a_retriever_with_weight_zero() -> None:
+    chunks = [Chunk("alpha", "a"), Chunk("alpha beta gamma delta epsilon zeta eta theta", "b")]
+    dense = VectorRetriever(FakeEmbeddings(), min_score=0.9)
+    hybrid = HybridRetriever([BM25Retriever(), dense], weights=[0.0, 1.0])
+    hybrid.add_chunks(chunks)
+
+    assert [r.chunk.document_id for r in hybrid.retrieve("alpha")] == ["a"]

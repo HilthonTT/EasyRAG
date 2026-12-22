@@ -113,9 +113,10 @@ class HybridRetriever(BaseRetriever):
         top_k = top_k or self.top_k
         fetch_k = max(self.fetch_k or 0, top_k * 2)
         predicate = compile_filter(filter)  # compile once for every sub-retriever
-        result_lists = [
-            retriever.retrieve(query, fetch_k, filter=predicate) for retriever in self.retrievers
-        ]
+        # Weight 0 turns a retriever off: its results would only pad the list with score 0
+        used = [(r, w) for r, w in zip(self.retrievers, self.weights, strict=True) if w > 0]
+        weights = [w for _, w in used]
+        result_lists = [r.retrieve(query, fetch_k, filter=predicate) for r, _ in used]
         if self.fusion == "weighted":
-            return weighted_score_fusion(result_lists, self.weights)[:top_k]
-        return reciprocal_rank_fusion(result_lists, self.weights, self.rrf_k)[:top_k]
+            return weighted_score_fusion(result_lists, weights)[:top_k]
+        return reciprocal_rank_fusion(result_lists, weights, self.rrf_k)[:top_k]
