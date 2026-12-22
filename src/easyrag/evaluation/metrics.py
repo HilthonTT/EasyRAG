@@ -23,10 +23,24 @@ def exact_match(prediction: str, references: list[str]) -> float:
 
 
 def contains_answer(prediction: str, references: list[str]) -> float:
-    """1.0 if any reference appears in the prediction. Fairer than EM for chatty LLM answers."""
-    pred = normalize_answer(prediction)
-    refs = [r for r in (normalize_answer(ref) for ref in references) if r]  # "The" -> ""
-    return float(any(ref in pred for ref in refs))
+    """1.0 if any reference appears in the prediction. Fairer than EM for chatty LLM answers.
+
+    Whole words only: "30" is not in "300 days", nor "no" in "I don't know". Punctuation may
+    separate words, so "16" is in "a 16-week leave".
+    """
+    # As normalize_answer does (punctuation dropped), or with punctuation as a word break
+    for normalize in (normalize_answer, lambda text: normalize_answer(_split_punctuation(text))):
+        pred = f" {normalize(prediction)} "
+        refs = [r for r in map(normalize, references) if r]  # "The" -> ""
+        if any(f" {ref} " in pred for ref in refs):
+            return 1.0
+    return 0.0
+
+
+def _split_punctuation(text: str) -> str:
+    """Punctuation as spaces, except inside numbers ("1,200", "3.5") and contractions."""
+    text = re.sub(r"(?<=\d)[.,](?=\d)|(?<=\w)'(?=\w)", "", text)
+    return "".join(" " if ch in _PUNCTUATION else ch for ch in text)
 
 
 def token_f1(prediction: str, references: list[str]) -> float:
