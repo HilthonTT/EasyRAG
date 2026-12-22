@@ -48,7 +48,8 @@ class OllamaGenerator(BaseGenerator):
 
     @property
     def name(self) -> str:
-        return f"ollama:{self.base_url}:{self.model}"
+        limit = f":max_tokens={self.max_tokens}" if self.max_tokens else ""
+        return f"ollama:{self.base_url}:{self.model}{limit}"
 
     def _request(
         self, prompt: str, system: str | None, stream: bool, images: Sequence[ImageInput] = ()

@@ -275,3 +275,9 @@ def test_workers_must_be_positive(sample_documents: list[Document], workers: int
         pipeline.batch(["q"], workers=workers)
     with pytest.raises(ValueError, match="workers"):
         evaluate(pipeline, [EvalExample("q")], workers=workers)
+
+
+def test_ollama_name_includes_the_token_limit() -> None:
+    # The name is the LLM cache key: a raised limit must not replay the answer it cut short
+    assert OllamaGenerator(max_tokens=50).name != OllamaGenerator(max_tokens=500).name
+    assert OllamaGenerator("m", "http://x").name == "ollama:http://x:m"
