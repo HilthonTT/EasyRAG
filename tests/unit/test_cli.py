@@ -54,3 +54,50 @@ def test_build_judge_falls_back_to_generator() -> None:
 def test_cli_index_reports_missing_path_without_traceback(tmp_path: Path) -> None:
     with pytest.raises(SystemExit, match="No such file or directory"):
         main(["--index-dir", str(tmp_path / "idx"), "index", str(tmp_path / "missing")])
+
+
+@pytest.mark.parametrize(
+    ("name", "data", "message"),
+    [
+        ("broken.docx", b"not a zip", "Could not read .*BadZipFile"),
+        ("photo.png", b"\x89PNG\r\n\x1a\n\0\0", "set multimodal.images"),
+        ("sheet.xlsx", b"PK\x03\x04\0\0", "multimodal.parser: docling"),
+        ("tool.exe", b"MZ\x90\0\x03", "binary file"),
+    ],
+)
+def test_cli_index_reports_an_unreadable_file_without_traceback(
+    tmp_path: Path, name: str, data: bytes, message: str
+) -> None:
+    (tmp_path / name).write_bytes(data)
+    with pytest.raises(SystemExit, match=message):
+        main(["--index-dir", str(tmp_path / "idx"), "index", str(tmp_path / name)])
+
+
+def test_cli_index_reads_a_text_file_with_an_unknown_extension(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "server.log").write_text("The server started.", encoding="utf-8")
+    main(["--index-dir", str(tmp_path / "idx"), "index", str(tmp_path / "server.log")])
+    assert "Indexed 1 documents" in capsys.readouterr().out
+
+
+def test_cli_chat_survives_a_failed_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "france.txt").write_text("Paris is the capital of France.", encoding="utf-8")
+    failures = [RuntimeError("The model declined to answer this request.")]
+
+    def generate(self: EchoGenerator, prompt: str, system: str | None = None) -> str:
+        if failures:
+            raise failures.pop()
+        return "Paris [1]"
+
+    questions = iter(["first?", "second?", ""])
+    monkeypatch.setattr(EchoGenerator, "generate", generate)
+    monkeypatch.setattr("builtins.input", lambda _: next(questions))
+
+    main(["--index-dir", str(tmp_path / "idx"), "chat", "--docs", str(tmp_path / "france.txt")])
+
+    captured = capsys.readouterr()
+    assert "Could not answer: RuntimeError: The model declined" in captured.err
+    assert "Paris [1]" in captured.out

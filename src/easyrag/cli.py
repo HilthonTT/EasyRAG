@@ -211,6 +211,8 @@ def _load(config: Config, docs: str, glob: str = "**/*") -> list[Document]:
         documents = loader.load()
     except (OSError, ImportError) as e:  # bad path, or a .pdf without the pdf extra
         raise SystemExit(str(e)) from None
+    except Exception as e:  # DOCS is one file, and it is corrupt or of an unsupported type
+        raise SystemExit(f"Could not read {docs}: {type(e).__name__}: {e}") from None
     for path, error in loader.errors:
         print(f"Skipped {path}: {type(error).__name__}: {error}", file=sys.stderr)
     if not documents:
@@ -312,6 +314,8 @@ def _chat(conversation: Conversation, show_context: bool) -> None:
             _print_answer(contexts, answer, show_context)
         except KeyboardInterrupt:  # stop this answer, keep the session (the turn is not kept)
             print("\n[interrupted]")
+        except Exception as e:  # a declined request, a network error, ...: same
+            print(f"\nCould not answer: {type(e).__name__}: {e}", file=sys.stderr)
 
 
 def _answer(pipeline: BasePipeline, question: str, show_context: bool) -> None:

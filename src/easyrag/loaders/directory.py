@@ -54,11 +54,24 @@ def _load_file(path: Path, elements: ElementOptions | None = None) -> list[Docum
             return ImageLoader(path, elements).load()
         if elements.parser == "docling" and suffix in DOCLING_SUFFIXES:
             return DoclingLoader(path, elements).load()
+    if suffix not in LOADERS_BY_SUFFIX:  # a file named directly; folders only give known types
+        _check_text(path, suffix)
     loader_cls = LOADERS_BY_SUFFIX.get(suffix, TextLoader)
     if elements is not None and elements.any and loader_cls in _ELEMENT_LOADERS:
         element_loader: Callable[..., BaseLoader] = loader_cls
         return element_loader(path, elements=elements).load()
     return loader_cls(path).load()
+
+
+def _check_text(path: Path, suffix: str) -> None:
+    """Raise ValueError for a binary file, which read as text would index as garbage."""
+    if suffix in IMAGE_MEDIA_TYPES:
+        raise ValueError(f"{path} is an image: set multimodal.images to index it")
+    if suffix in DOCLING_SUFFIXES:
+        raise ValueError(f"{path}: reading {suffix} files needs multimodal.parser: docling")
+    with open(path, "rb") as f:
+        if b"\0" in f.read(8192):
+            raise ValueError(f"{path} is a binary file of an unsupported type")
 
 
 def supported_suffixes(elements: ElementOptions | None = None) -> set[str]:
