@@ -1,6 +1,6 @@
 <p align="center">
   <picture>
-    <source srcset="assets/banner-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg">
     <img alt="EasyRAG: modular retrieval-augmented generation in Python" src="assets/banner-light.svg" width="100%">
   </picture>
 </p>

@@ -1,7 +1,8 @@
 # ruff: noqa: E501  (SVG markup templates)
 """Generate assets/logo.svg and the README banners.
 
-An index of chunk cubes, with the retrieved chunk lifted out in orange.
+The index is a slab of chunk cubes; the retrieved chunk lifts off it in orange. Flat faces with
+gaps instead of outlines, so the mark still reads as a favicon.
 
 Run: uv run python scripts/make_logo.py
 """
@@ -16,25 +17,29 @@ THEMES = {
     "light": dict(
         bg="#F8F2E7",
         ink="#201C19",
-        top="#FFFBF3",
-        left="#E7DCC8",
-        right="#CDBEA5",
+        top="#6B5D51",
+        left="#43382F",
+        right="#2A231E",
+        print="#A9562A",
         dots="#E3D8C5",
         muted="#74675B",
         chip="#FFFBF3",
+        line="#CDBEA5",
     ),
     "dark": dict(
         bg="#171411",
         ink="#F3EBDD",
-        top="#3A332B",
-        left="#2A2520",
-        right="#211D19",
+        top="#FFFBF3",
+        left="#D8CAB2",
+        right="#AC9C83",
+        print="#EDB48F",
         dots="#2C2620",
         muted="#A8998A",
         chip="#211D19",
+        line="#4A4037",
     ),
 }
-ORANGE = dict(top="#E07A3C", left="#BB5015", right="#8E3A0C")
+ORANGE = dict(top="#F08A48", left="#D05E1C", right="#9C420F")
 
 
 def f(v):
@@ -45,53 +50,30 @@ def pts(p):
     return " ".join(f"{f(x)},{f(y)}" for x, y in p)
 
 
-def cube(cx, cy, s, faces, ink, sw):
-    """Isometric cube; (cx, cy) is the centre vertex where the three faces meet."""
+def cube(cx, cy, s, faces, gap, gap_width):
+    """Isometric cube; (cx, cy) is the centre vertex where the three faces meet. Its faces are
+    edged in the background colour, which leaves an even gap between touching cubes."""
     h = s * K
     top = [(cx, cy - s), (cx + h, cy - s / 2), (cx, cy), (cx - h, cy - s / 2)]
     left = [(cx - h, cy - s / 2), (cx, cy), (cx, cy + s), (cx - h, cy + s / 2)]
     right = [(cx, cy), (cx + h, cy - s / 2), (cx + h, cy + s / 2), (cx, cy + s)]
-    hexa = [
-        (cx, cy - s),
-        (cx + h, cy - s / 2),
-        (cx + h, cy + s / 2),
-        (cx, cy + s),
-        (cx - h, cy + s / 2),
-        (cx - h, cy - s / 2),
-    ]
-    o = [
-        f'<polygon points="{pts(top)}" fill="{faces["top"]}"/>',
-        f'<polygon points="{pts(left)}" fill="{faces["left"]}"/>',
-        f'<polygon points="{pts(right)}" fill="{faces["right"]}"/>',
-        f'<path d="M{f(cx)},{f(cy)} L{f(cx)},{f(cy + s)} M{f(cx)},{f(cy)} L{f(cx - h)},{f(cy - s / 2)} '
-        f'M{f(cx)},{f(cy)} L{f(cx + h)},{f(cy - s / 2)}" stroke="{ink}" stroke-width="{f(sw * 0.75)}" '
-        f'stroke-linecap="round" fill="none"/>',
-        f'<polygon points="{pts(hexa)}" fill="none" stroke="{ink}" stroke-width="{f(sw)}" stroke-linejoin="round"/>',
-    ]
-    return "\n    ".join(o)
+    edge = f'stroke="{gap}" stroke-width="{f(gap_width)}" stroke-linejoin="round"'
+    return "\n    ".join(
+        f'<polygon points="{pts(face)}" fill="{faces[name]}" {edge}/>'
+        for name, face in (("top", top), ("left", left), ("right", right))
+    )
 
 
-def mark(ox, oy, s, t, sw):
-    """The index: a pyramid of three cubes; the retrieved chunk lifts out, top right, in orange."""
-    plain = dict(top=t["top"], left=t["left"], right=t["right"])
+def mark(cx, cy, s, t, gap_width):
+    """The index, a 2 x 2 slab whose top face is centred on (cx, cy), and the retrieved chunk
+    hovering over the print it left. Spans 4 * K * s across, from cy - 2.5 s to cy + 2 s."""
     h = s * K
-    parts = [
-        cube(ox, oy - s, s, plain, t["ink"], sw),  # back
-        cube(ox - h, oy - s / 2 + s * 0.5, s, plain, t["ink"], sw),  # front left
-        cube(ox + h, oy - s / 2 + s * 0.5, s, plain, t["ink"], sw),  # front right
-    ]
-    # retrieved chunk, lifted up and to the right
-    rx, ry = ox + 2.4 * h, oy - 2.3 * s
-    lift = []
-    for dx in (-0.45 * h, 0, 0.45 * h):
-        x = rx + dx
-        y0 = ry + s * 1.14 + (abs(dx) / h) * s * 0.2
-        lift.append(
-            f'<line x1="{f(x)}" y1="{f(y0)}" x2="{f(x)}" y2="{f(y0 + s * 0.26)}" '
-            f'stroke="{ORANGE["left"]}" stroke-width="{f(sw * 0.8)}" stroke-linecap="round"/>'
-        )
-    parts += lift
-    parts.append(cube(rx, ry, s, ORANGE, t["ink"], sw))
+    slab = [(cx, cy), (cx - h, cy + s / 2), (cx + h, cy + s / 2), (cx, cy + s)]  # back to front
+    parts = [cube(x, y, s, t, t["bg"], gap_width) for x, y in slab]
+    w = 0.8  # the print, a little smaller than the chunk
+    diamond = [(cx, cy - w * s / 2), (cx + w * h, cy), (cx, cy + w * s / 2), (cx - w * h, cy)]
+    parts.append(f'<polygon points="{pts(diamond)}" fill="{t["print"]}"/>')
+    parts.append(cube(cx, cy - 1.5 * s, s, ORANGE, t["bg"], gap_width))
     return "\n    ".join(parts)
 
 
@@ -99,10 +81,10 @@ def logo():
     t = THEMES["light"]
     return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="256" height="256" role="img" aria-label="EasyRAG logo">
   <title>EasyRAG</title>
-  <!-- Generated: an index of chunk cubes; the retrieved chunk lifts out in orange. -->
-  <rect x="9" y="9" width="282" height="282" rx="54" fill="{t["bg"]}" stroke="{t["ink"]}" stroke-width="12"/>
+  <!-- Generated by scripts/make_logo.py: the retrieved chunk lifts off the index in orange. -->
+  <rect width="300" height="300" rx="62" fill="{t["bg"]}"/>
   <g>
-    {mark(119, 205, 46, t, 9)}
+    {mark(150, 162, 51, t, 5)}
   </g>
 </svg>
 '''
@@ -127,7 +109,7 @@ def banner(name):
         col = "#FFFBF3" if hot else t["ink"]
         chips.append(
             f'<rect x="{f(x)}" y="352" width="{f(w)}" height="44" rx="10" fill="{fill}" '
-            f'stroke="{t["ink"]}" stroke-width="3.5"/>'
+            f'stroke="{ORANGE["left"] if hot else t["line"]}" stroke-width="2.5"/>'
         )
         chips.append(
             f'<text x="{f(x + w / 2)}" y="381" text-anchor="middle" font-family="{mono}" '
@@ -136,8 +118,8 @@ def banner(name):
         x += w
         if i < len(stages) - 1:
             chips.append(
-                f'<path d="M{f(x + 7)},374 h16 m-6,-6 l6,6 l-6,6" stroke="{t["ink"]}" '
-                f'stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'
+                f'<path d="M{f(x + 7)},374 h16 m-6,-6 l6,6 l-6,6" stroke="{t["muted"]}" '
+                f'stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'
             )
             x += 30
     sans = "'Inter','Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif"
@@ -146,12 +128,12 @@ def banner(name):
   <!-- Generated ({name}). Text uses textLength so the layout holds whatever font the viewer has. -->
   <rect width="{W}" height="{H}" fill="{t["bg"]}"/>
   <g fill="{t["dots"]}">{"".join(dots)}</g>
-  <rect x="14" y="14" width="{W - 28}" height="{H - 28}" rx="28" fill="none" stroke="{t["ink"]}" stroke-width="10"/>
+  <rect x="14" y="14" width="{W - 28}" height="{H - 28}" rx="28" fill="none" stroke="{t["line"]}" stroke-width="3"/>
   <g>
-    {mark(262, 340, 70, t, 11)}
+    {mark(290, 270, 82, t, 7)}
   </g>
   <text x="556" y="230" font-family="{sans}" font-size="150" font-weight="800" fill="{t["ink"]}" textLength="345" lengthAdjust="spacingAndGlyphs">Easy</text>
-  <rect x="918" y="104" width="352" height="150" rx="18" fill="{ORANGE["left"]}" stroke="{t["ink"]}" stroke-width="8"/>
+  <rect x="918" y="104" width="352" height="150" rx="18" fill="{ORANGE["left"]}"/>
   <text x="943" y="230" font-family="{sans}" font-size="150" font-weight="800" fill="#FFFBF3" textLength="302" lengthAdjust="spacingAndGlyphs">RAG</text>
   <text x="560" y="310" font-family="{sans}" font-size="33" font-weight="600" fill="{t["muted"]}" textLength="700" lengthAdjust="spacingAndGlyphs">Modular retrieval-augmented generation in Python</text>
   {"".join(chips)}
