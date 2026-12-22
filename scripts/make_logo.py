@@ -1,8 +1,8 @@
 # ruff: noqa: E501  (SVG markup templates)
 """Generate the logo and the README banners in assets/, as SVG and PNG.
 
-The index is one solid block; the retrieved chunk lifts out of it, leaving its socket behind. Black
-and white only: the chunk has the strongest contrast, the index recedes in greys.
+The index is one solid cube with a magnifying glass cut out of it; the corner seen through the lens
+is a smaller cube, the retrieved chunk. Black and white only.
 
 Run: uv run python scripts/make_logo.py
 The PNGs are screenshots taken by headless Chrome, Chromium or Edge; set CHROME to its path if it
@@ -18,155 +18,129 @@ import tempfile
 from pathlib import Path
 
 OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / "assets"
-K = 0.8660254
 
 THEMES = {
+    # faces: top, left, right
     "light": dict(
-        bg="#FFFFFF",
-        ink="#0A0A0A",
-        chunk=("#525252", "#262626", "#0A0A0A"),  # top, left, right
-        index=("#D4D4D4", "#B0B0B0", "#8F8F8F"),
-        dots="#E8E8E8",
-        muted="#5C5C5C",
-        chip="#FFFFFF",
-        line="#D4D4D4",
+        bg="#FFFFFF", ink="#0A0A0A", muted="#5C5C5C", faces=("#525252", "#0A0A0A", "#2E2E2E")
     ),
     "dark": dict(
-        bg="#0A0A0A",
-        ink="#FAFAFA",
-        chunk=("#FFFFFF", "#D6D6D6", "#A8A8A8"),
-        index=("#7A7A7A", "#5C5C5C", "#454545"),
-        dots="#1F1F1F",
-        muted="#A3A3A3",
-        chip="#141414",
-        line="#383838",
+        bg="#0A0A0A", ink="#FFFFFF", muted="#A3A3A3", faces=("#FFFFFF", "#B0B0B0", "#DCDCDC")
     ),
 }
 
 
 def f(v):
-    return f"{v:.1f}".rstrip("0").rstrip(".")
+    return f"{v:.2f}".rstrip("0").rstrip(".")
 
 
 def pts(p):
     return " ".join(f"{f(x)},{f(y)}" for x, y in p)
 
 
-def inset(p, d):
-    """The convex polygon p (clockwise on screen) with every edge moved inwards by d."""
-    lines = []
-    for (x1, y1), (x2, y2) in zip(p, p[1:] + p[:1], strict=True):
-        length = math.hypot(x2 - x1, y2 - y1)
-        nx, ny = (y1 - y2) / length, (x2 - x1) / length
-        lines.append((nx, ny, nx * x1 + ny * y1 + d))
-    out = []
-    for (a, b, c), (a2, b2, c2) in zip(lines[-1:] + lines[:-1], lines, strict=True):
-        det = a * b2 - a2 * b
-        out.append(((c * b2 - c2 * b) / det, (a * c2 - a2 * c) / det))
-    return out
+def rounded(p, d):
+    """Path of the polygon p with its corners rounded, starting d before each vertex."""
+    parts = []
+    for i, (x, y) in enumerate(p):
+        ends = []
+        for qx, qy in (p[i - 1], p[(i + 1) % len(p)]):
+            k = d / math.hypot(qx - x, qy - y)
+            ends.append(f"{f(x + (qx - x) * k)},{f(y + (qy - y) * k)}")
+        parts.append(f"{'L' if i else 'M'}{ends[0]} Q{f(x)},{f(y)} {ends[1]}")
+    return " ".join(parts) + " Z"
 
 
-def block(cx, cy, w, h, faces, gap, r):
-    """Isometric block with a w x w top centred on (cx, cy) and height h. The faces are gap apart
-    and have corners of radius r."""
-    x, y = w * K, w / 2
-    top = [(cx, cy - y), (cx + x, cy), (cx, cy + y), (cx - x, cy)]
-    left = [(cx - x, cy), (cx, cy + y), (cx, cy + y + h), (cx - x, cy + h)]
-    right = [(cx, cy + y), (cx + x, cy), (cx + x, cy + h), (cx, cy + y + h)]
-    return [
-        f'<polygon points="{pts(inset(face, gap / 2 + r))}" fill="{fill}" stroke="{fill}" '
-        f'stroke-width="{f(2 * r)}" stroke-linejoin="round"/>'
-        for face, fill in zip((top, left, right), faces, strict=True)
+def mark(cx, cy, r, t):
+    """The cube, a hexagon of circumradius r around (cx, cy), with the magnifying glass cut out."""
+    hexagon = [
+        (cx + r * math.sin(math.radians(a)), cy - r * math.cos(math.radians(a)))
+        for a in range(0, 360, 60)
     ]
+    n, ne, se, s, _, nw = hexagon
+    top, left, right = t["faces"]
+    lens, d = 0.4 * r, math.sqrt(0.5) * r
+    handle = f"M{f(cx + 0.5 * d)},{f(cy + 0.5 * d)} L{f(cx + 0.74 * d)},{f(cy + 0.74 * d)}"
+    return f"""<clipPath id="cube"><path d="{rounded(hexagon, 0.12 * r)}"/></clipPath>
+  <g clip-path="url(#cube)">
+    <polygon points="{pts(hexagon)}" fill="{left}"/>
+    <polygon points="{pts([n, ne, (cx, cy), nw])}" fill="{top}"/>
+    <polygon points="{pts([ne, se, s, (cx, cy)])}" fill="{right}"/>
+  </g>
+  <circle cx="{f(cx)}" cy="{f(cy)}" r="{f(lens)}" fill="none" stroke="{t["bg"]}" stroke-width="{f(0.12 * r)}"/>
+  <path d="{handle}" stroke="{t["bg"]}" stroke-width="{f(0.17 * r)}" stroke-linecap="round"/>"""
 
 
-def mark(cx, cy, s, t, gap):
-    """The index, a block with its top centred on (cx, cy), and the chunk hovering over its
-    socket. Spans 4 * K * s across, from cy - 2.75 s to cy + 1.95 s."""
-    x, r, lift = s * K, s * 0.045, cy - 2.25 * s
-    w = 0.84  # the socket, the size of the chunk without the gaps around it
-    socket = [(cx, cy - w * s / 2), (cx + w * x, cy), (cx, cy + w * s / 2), (cx - w * x, cy)]
-    # The chunk's outline in the background colour keeps it clear of the index behind it.
-    outline = [
-        (cx, lift - s / 2),
-        (cx + x, lift),
-        (cx + x, lift + s),
-        (cx, lift + 1.5 * s),
-        (cx - x, lift + s),
-        (cx - x, lift),
-    ]
-    parts = [
-        *block(cx, cy, 2 * s, 0.95 * s, t["index"], gap, r),
-        f'<polygon points="{pts(socket)}" fill="{t["bg"]}"/>',
-        f'<polygon points="{pts(outline)}" fill="{t["bg"]}" stroke="{t["bg"]}" '
-        f'stroke-width="{f(gap)}" stroke-linejoin="round"/>',
-        *block(cx, lift, s, s, t["chunk"], gap, r),
-    ]
-    return "\n    ".join(parts)
+def wordmark(x, y, t):
+    """The name in lowercase, drawn with strokes so it needs no font. (x, y) is the left end of the x-height's
+    middle line; returns the markup and its right end."""
+    r, w = 39.5, 17  # bowl radius and stroke width
+    up, down = y - 48, y + 48
+    x += w / 2
+    paths = []
+
+    def bowl(x):
+        return f"M{f(x)},{f(y)} a{r},{r} 0 1 1 {2 * r:g},0 a{r},{r} 0 1 1 {-2 * r:g},0"
+
+    def tail(x):  # the stem and hook that g and y share
+        return f"M{f(x)},{f(up)} V{f(down)} a{r},34.56 0 0 1 -73,18.31"
+
+    for letter in "easyrag":
+        right = x + 2 * r
+        if letter == "e":
+            a = math.radians(48)
+            ex, ey = x + r + r * math.cos(a), y + r * math.sin(a)
+            paths.append(f"M{f(x)},{f(y)} H{f(right)} A{r},{r} 0 1 0 {f(ex)},{f(ey)}")
+            x = right + 31
+        elif letter == "a":
+            paths.append(f"{bowl(x)} M{f(right)},{f(up)} V{f(down)}")
+            x = right + 34
+        elif letter == "s":
+            q = r / 2
+            paths.append(
+                f"M{f(x + 52)},{f(y - r)} H{f(x + q)} a{q},{q} 0 0 0 0,{r} h14 "
+                f"a{q},{q} 0 0 1 0,{r} H{f(x - 4)}"
+            )
+            x += 53.5 + 33
+        elif letter == "y":
+            paths.append(f"M{f(x)},{f(up)} V{f(y)} a{r},{r} 0 0 0 {2 * r:g},0 {tail(right)}")
+            x = right + 38
+        elif letter == "r":
+            paths.append(
+                f"M{f(x)},{f(up)} V{f(down)} M{f(x)},{f(y - 3.16)} a36.34,36.34 0 0 1 36.34,-36.34 h5"
+            )
+            x += 41.5 + 20
+        elif letter == "g":
+            paths.append(f"{bowl(x)} {tail(right)}")
+            x = right
+    svg = f'<path d="{" ".join(paths)}" fill="none" stroke="{t["ink"]}" stroke-width="{w}"/>'
+    return svg, x + w / 2
 
 
 def logo():
     t = THEMES["dark"]
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="256" height="256" role="img" aria-label="EasyRAG logo">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="EasyRAG logo">
   <title>EasyRAG</title>
-  <!-- Generated by scripts/make_logo.py: the retrieved chunk lifts out of the index. -->
-  <rect width="300" height="300" rx="66" fill="{t["bg"]}"/>
-  <g>
-    {mark(150, 170, 51, t, 7)}
-  </g>
+  <!-- Generated by scripts/make_logo.py -->
+  <rect width="256" height="256" rx="56" fill="{t["bg"]}"/>
+  {mark(128, 128, 98, t)}
 </svg>
-'''
+"""
 
 
 def banner(name):
     t = THEMES[name]
-    W, H = 1500, 500
-    dots = []
-    for gy in range(0, 15):
-        for gx in range(0, 44):
-            x, y = 560 + gx * 21.9, 70 + gy * 21.9
-            if x < 1460 and y < 420:
-                dots.append(f'<circle cx="{f(x)}" cy="{f(y)}" r="1.8"/>')
-    stages = ["load", "split", "embed", "store", "retrieve", "generate"]
-    chips, x = [], 560
-    mono = "ui-monospace,'SFMono-Regular','Cascadia Code',Consolas,'DejaVu Sans Mono',monospace"
-    for i, st in enumerate(stages):
-        w = 22 + len(st) * 14.5
-        hot = st == "retrieve"
-        fill = t["ink"] if hot else t["chip"]
-        col = t["bg"] if hot else t["ink"]
-        chips.append(
-            f'<rect x="{f(x)}" y="352" width="{f(w)}" height="44" rx="10" fill="{fill}" '
-            f'stroke="{t["ink"] if hot else t["line"]}" stroke-width="2.5"/>'
-        )
-        chips.append(
-            f'<text x="{f(x + w / 2)}" y="381" text-anchor="middle" font-family="{mono}" '
-            f'font-size="20" font-weight="700" fill="{col}" textLength="{f(len(st) * 12)}">{st}</text>'
-        )
-        x += w
-        if i < len(stages) - 1:
-            chips.append(
-                f'<path d="M{f(x + 7)},374 h16 m-6,-6 l6,6 l-6,6" stroke="{t["muted"]}" '
-                f'stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'
-            )
-            x += 30
-    sans = "'Inter','Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif"
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="EasyRAG: modular retrieval-augmented generation">
-  <title>EasyRAG banner</title>
-  <!-- Generated ({name}). Text uses textLength so the layout holds whatever font the viewer has. -->
-  <rect width="{W}" height="{H}" fill="{t["bg"]}"/>
-  <g fill="{t["dots"]}">{"".join(dots)}</g>
-  <rect x="14" y="14" width="{W - 28}" height="{H - 28}" rx="28" fill="none" stroke="{t["line"]}" stroke-width="3"/>
-  <g>
-    {mark(290, 282, 80, t, 10)}
-  </g>
-  <text x="556" y="230" font-family="{sans}" font-size="150" font-weight="800" fill="{t["ink"]}" textLength="345" lengthAdjust="spacingAndGlyphs">Easy</text>
-  <rect x="918" y="104" width="352" height="150" rx="18" fill="{t["ink"]}"/>
-  <text x="943" y="230" font-family="{sans}" font-size="150" font-weight="800" fill="{t["bg"]}" textLength="302" lengthAdjust="spacingAndGlyphs">RAG</text>
-  <text x="560" y="310" font-family="{sans}" font-size="33" font-weight="600" fill="{t["muted"]}" textLength="700" lengthAdjust="spacingAndGlyphs">Modular retrieval-augmented generation in Python</text>
-  {"".join(chips)}
+    left = 424
+    word, right = wordmark(left, 137, t)
+    sans = "Inter, 'Segoe UI', Helvetica, Arial, sans-serif"
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" width="1280" height="360" role="img" aria-label="EasyRAG: modular retrieval-augmented generation in Python">
+  <title>EasyRAG</title>
+  <!-- Generated by scripts/make_logo.py. textLength holds the layout whatever font the viewer has. -->
+  <rect width="1280" height="360" rx="24" fill="{t["bg"]}"/>
+  {mark(258, 180, 116, t)}
+  {word}
+  <text x="{f(left)}" y="280" textLength="{f(right - left)}" font-family="{sans}" font-size="31" font-weight="500" fill="{t["muted"]}">modular retrieval-augmented generation in Python</text>
 </svg>
-'''
+"""
 
 
 def find_browser():
@@ -212,8 +186,8 @@ def write_png(browser, svg, width, height):
 browser = find_browser()
 for name, svg, size in (
     ("logo", logo(), (512, 512)),
-    ("banner-light", banner("light"), (1500, 500)),
-    ("banner-dark", banner("dark"), (1500, 500)),
+    ("banner-light", banner("light"), (1280, 360)),
+    ("banner-dark", banner("dark"), (1280, 360)),
 ):
     path = OUT / f"{name}.svg"
     path.write_text(svg, encoding="utf-8")
